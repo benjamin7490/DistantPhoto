@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Distant Photo</string>
+
+    <string name="mode_photo">Foto</string>
+    <string name="mode_video">Vídeo</string>
+    <string name="submode_night">Noche</string>
+    <string name="submode_portrait">Retrato</string>
+    <string name="submode_standard_photo">Foto</string>
+    <string name="submode_hdr">HDR+</string>
+    <string name="submode_pro">Pro</string>
+    <string name="submode_interval">Ráfaga</string>
+    <string name="submode_slowmo">Cám. lenta</string>
+    <string name="submode_standard_video">Vídeo</string>
+    <string name="submode_timelapse">Timelapse</string>
+
+    <string name="watch_waiting">Esperando reloj</string>
+    <string name="watch_default_name">Reloj</string>
+    <string name="phone_default_name">Teléfono</string>
+    <string name="watch_connecting">Conectando a %1$s…</string>
+    <string name="watch_open_phone_hint">%1$s detectado.\nAbre Distant Photo en tu teléfono.</string>
+    <string name="watch_waiting_phone">Esperando teléfono…</string>
+    <string name="watch_open_camera_btn">Abrir cámara</string>
+    <string name="ae_af_locked">AE/AF bloqueado</string>
+    <string name="burst_label">Ráfaga</string>
+    <string name="cancel">Cancelar</string>
+    <string name="close">Cerrar</string>
+    <string name="back">Volver</string>
+    <string name="auto">Auto</string>
+    <string name="off">No</string>
+    <string name="on">Sí</string>
+    <string name="torch">Linterna</string>
+    <string name="sound_on">Audio</string>
+    <string name="sound_muted">Sin sonido</string>
+    <string name="stab_off">Estab. No</string>
+    <string name="stab_standard">Estab.</string>
+    <string name="stab_ultra">Estab. Ultra</string>
+    <string name="stab_label_off">Desactivada</string>
+    <string name="stab_label_standard">Estándar</string>
+    <string name="stab_label_ultra">Activa</string>
+    <string name="wb_auto">Auto</string>
+    <string name="wb_daylight">Sol</string>
+    <string name="wb_cloudy">Nublado</string>
+    <string name="wb_incandescent">Tungsteno</string>
+    <string name="wb_fluorescent">Fluo</string>
+    <string name="speed_label">Velocidad %1$s</string>
+    <string name="every_x_sec">Cada %1$ds</string>
+    <string name="x_photos">%1$d fotos</string>
+    <string name="infinite_photos">∞ fotos</string>
+    <string name="high_quality_short">HQ</string>
+    <string name="fast_zsl">Rápido</string>
+    <string name="raw_dng">RAW</string>
+    <string name="af_short">AF</string>
+    <string name="mf_short">MF</string>
+    <string name="macro">Macro</string>
+    <string name="shutter_speed">Obturador</string>
+
+    <string name="grid_off">No</string>
+    <string name="grid_thirds">3×3</string>
+    <string name="grid_4x4">4×4</string>
+    <string name="grid_golden">Áurea</string>
+
+    <string name="preview_eco">Rápido</string>
+    <string name="preview_balanced">Equilibrado</string>
+    <string name="preview_sharp">Nítido</string>
+
+    <string name="settings_title">Ajustes de cámara</string>
+    <string name="settings_photo_resolution">Resolución de foto</string>
+    <string name="settings_photo_quality">Calidad de foto</string>
+    <string name="settings_photo_quality_max">Máx. (%1$s)</string>
+    <string name="settings_photo_quality_fast">Rápida (ZSL)</string>
+    <string name="settings_photo_format">Relación de aspecto</string>
+    <string name="settings_raw_dng">Captura RAW (.dng)</string>
+    <string name="settings_raw_dng_sub">Guardar DNG 12-bit + JPEG</string>
+    <string name="settings_flash">Flash</string>
+    <string name="settings_timer">Temporizador</string>
+    <string name="settings_video_resolution">Resolución de vídeo</string>
+    <string name="settings_video_fps">Fotogramas por segundo</string>
+    <string name="settings_video_stab">Estabilización de vídeo</string>
+    <string name="settings_watch_stream">Vista previa del reloj</string>
+    <string name="settings_grid">Cuadrícula</string>
+    <string name="settings_horizon">Nivel de horizonte</string>
+    <string name="settings_horizon_sub">Indicador central de inclinación</string>
+    <string name="settings_audio">Audio de vídeo</string>
+    <string name="settings_audio_sub">Grabar micrófono</string>
+    <string name="settings_mirror_selfie">Espejo selfi</string>
+    <string name="settings_mirror_selfie_sub">Voltear fotos de cámara frontal</string>
+    <string name="settings_shutter_sound">Sonido del obturador</string>
+    <string name="settings_shutter_sound_sub">Aviso sonoro al capturar</string>
+
+    <string name="stealth_title">Pantalla atenuada — Vista activa en reloj</string>
+    <string name="stealth_sub">Toca en cualquier parte para reactivar</string>
+    <string name="perm_description">Permite el acceso a la cámara y micrófono para transmitir la vista en directo a tu reloj Wear OS.</string>
+    <string name="perm_button">Permitir cámara</string>
+
+    <string name="watch_settings_title">Ajustes</string>
+    <string name="watch_preview_crop">Vista previa</string>
+    <string name="watch_preview_fill">Llenar círculo</string>
+    <string name="watch_preview_fit">Marco completo</string>
+    <string name="watch_photo_mode">Modo foto</string>
+    <string name="watch_video_mode">Modo vídeo</string>
+    <string name="watch_slowmo_speed">Velocidad cám. lenta</string>
+    <string name="watch_timelapse_speed">Velocidad timelapse</string>
+    <string name="watch_phone_screen">Pantalla teléfono</string>
+    <string name="watch_phone_screen_dim">Atenuada</string>
+    <string name="watch_phone_screen_on">Encendida</string>
+    <string name="watch_reconnect">Reconectar</string>
+    <string name="watch_reconnect_sub">Activar cámara</string>
+    <string name="watch_tap_cancel">Toca para cancelar</string>
+    <string name="toast_photo_saved">Foto guardada</string>
+    <string name="toast_video_saved">Vídeo guardado</string>
+    <string name="toast_error">Error de captura</string>
+
+    <string name="super_night">Súper Noche</string>
+    <string name="night_standard">Noche</string>
+    <string name="night_hold_still">Mantén firme…</string>
+    <string name="super_night_tripod_hint">Teléfono inmóvil · Larga exposición</string>
+    <string name="ai_enhance_short">IA</string>
+    <string name="settings_ai_enhance">Mejora IA automática</string>
+    <string name="settings_ai_enhance_sub">Tono, color y nitidez tras capturar</string>
+    <string name="settings_section_capture">Captura y procesado</string>
+    <string name="settings_section_framing">Encuadre y ayudas</string>
+    <string name="settings_section_device">Reloj y dispositivo</string>
+</resources>

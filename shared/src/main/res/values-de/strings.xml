@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Distant Photo</string>
+
+    <string name="mode_photo">Foto</string>
+    <string name="mode_video">Video</string>
+    <string name="submode_night">Nacht</string>
+    <string name="submode_portrait">Porträt</string>
+    <string name="submode_standard_photo">Foto</string>
+    <string name="submode_hdr">HDR+</string>
+    <string name="submode_pro">Pro</string>
+    <string name="submode_interval">Serie</string>
+    <string name="submode_slowmo">Zeitlupe</string>
+    <string name="submode_standard_video">Video</string>
+    <string name="submode_timelapse">Zeitraffer</string>
+
+    <string name="watch_waiting">Warte auf Uhr</string>
+    <string name="watch_default_name">Uhr</string>
+    <string name="phone_default_name">Smartphone</string>
+    <string name="watch_connecting">Verbinde mit %1$s…</string>
+    <string name="watch_open_phone_hint">%1$s erkannt.\nÖffne Distant Photo auf dem Smartphone.</string>
+    <string name="watch_waiting_phone">Warte auf Smartphone…</string>
+    <string name="watch_open_camera_btn">Kamera öffnen</string>
+    <string name="ae_af_locked">AE/AF gesperrt</string>
+    <string name="burst_label">Serie</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="close">Schließen</string>
+    <string name="back">Zurück</string>
+    <string name="auto">Auto</string>
+    <string name="off">Aus</string>
+    <string name="on">An</string>
+    <string name="torch">Licht</string>
+    <string name="sound_on">Ton</string>
+    <string name="sound_muted">Stumm</string>
+    <string name="stab_off">Stab Aus</string>
+    <string name="stab_standard">Stab</string>
+    <string name="stab_ultra">Stab Aktiv</string>
+    <string name="stab_label_off">Aus</string>
+    <string name="stab_label_standard">Standard</string>
+    <string name="stab_label_ultra">Aktiv</string>
+    <string name="wb_auto">Auto</string>
+    <string name="wb_daylight">Sonne</string>
+    <string name="wb_cloudy">Wolken</string>
+    <string name="wb_incandescent">Kunstlicht</string>
+    <string name="wb_fluorescent">Neon</string>
+    <string name="speed_label">Tempo %1$s</string>
+    <string name="every_x_sec">Alle %1$ds</string>
+    <string name="x_photos">%1$d Fotos</string>
+    <string name="infinite_photos">∞ Fotos</string>
+    <string name="high_quality_short">HQ</string>
+    <string name="fast_zsl">Schnell</string>
+    <string name="raw_dng">RAW</string>
+    <string name="af_short">AF</string>
+    <string name="mf_short">MF</string>
+    <string name="macro">Makro</string>
+    <string name="shutter_speed">Zeit</string>
+
+    <string name="grid_off">Aus</string>
+    <string name="grid_thirds">3×3</string>
+    <string name="grid_4x4">4×4</string>
+    <string name="grid_golden">Gold</string>
+
+    <string name="preview_eco">Schnell</string>
+    <string name="preview_balanced">Ausgewogen</string>
+    <string name="preview_sharp">Scharf</string>
+
+    <string name="settings_title">Kameraeinstellungen</string>
+    <string name="settings_photo_resolution">Fotoauflösung</string>
+    <string name="settings_photo_quality">Fotoqualität</string>
+    <string name="settings_photo_quality_max">Max (%1$s)</string>
+    <string name="settings_photo_quality_fast">Schnell (ZSL)</string>
+    <string name="settings_photo_format">Seitenverhältnis</string>
+    <string name="settings_raw_dng">RAW-Aufnahme (.dng)</string>
+    <string name="settings_raw_dng_sub">12-Bit DNG + JPEG speichern</string>
+    <string name="settings_flash">Blitz</string>
+    <string name="settings_timer">Timer</string>
+    <string name="settings_video_resolution">Videoauflösung</string>
+    <string name="settings_video_fps">Bildrate (FPS)</string>
+    <string name="settings_video_stab">Videostabilisierung</string>
+    <string name="settings_watch_stream">Uhr-Vorschaustream</string>
+    <string name="settings_grid">Raster</string>
+    <string name="settings_horizon">Wasserwaage</string>
+    <string name="settings_horizon_sub">Neigungsanzeige in der Mitte</string>
+    <string name="settings_audio">Video-Audio</string>
+    <string name="settings_audio_sub">Mikrofon aufnehmen</string>
+    <string name="settings_mirror_selfie">Selfie spiegeln</string>
+    <string name="settings_mirror_selfie_sub">Frontkamera horizontal spiegeln</string>
+    <string name="settings_shutter_sound">Auslöseton</string>
+    <string name="settings_shutter_sound_sub">Ton bei Aufnahme</string>
+
+    <string name="stealth_title">Bildschirm gedimmt — Uhr-Vorschau aktiv</string>
+    <string name="stealth_sub">Tippen zum Aufwecken</string>
+    <string name="perm_description">Erlaube Kamera- und Mikrofonzugriff für die Live-Vorschau auf deiner Wear OS Uhr.</string>
+    <string name="perm_button">Kamera erlauben</string>
+
+    <string name="watch_settings_title">Einstellungen</string>
+    <string name="watch_preview_crop">Vorschau</string>
+    <string name="watch_preview_fill">Kreis füllen</string>
+    <string name="watch_preview_fit">Vollbild</string>
+    <string name="watch_photo_mode">Fotomodus</string>
+    <string name="watch_video_mode">Videomodus</string>
+    <string name="watch_slowmo_speed">Zeitlupentempo</string>
+    <string name="watch_timelapse_speed">Zeitraffertempo</string>
+    <string name="watch_phone_screen">Handy-Display</string>
+    <string name="watch_phone_screen_dim">Gedimmt</string>
+    <string name="watch_phone_screen_on">An</string>
+    <string name="watch_reconnect">Neu verbinden</string>
+    <string name="watch_reconnect_sub">Kamera aufwecken</string>
+    <string name="watch_tap_cancel">Tippen zum Abbrechen</string>
+    <string name="toast_photo_saved">Foto gespeichert</string>
+    <string name="toast_video_saved">Video gespeichert</string>
+    <string name="toast_error">Aufnahmefehler</string>
+
+    <string name="super_night">Super Nacht</string>
+    <string name="night_standard">Nacht</string>
+    <string name="night_hold_still">Ruhig halten…</string>
+    <string name="super_night_tripod_hint">Ruhig positionieren · Langzeitbelichtung</string>
+    <string name="ai_enhance_short">KI</string>
+    <string name="settings_ai_enhance">KI-Auto-Optimierung</string>
+    <string name="settings_ai_enhance_sub">Tonwert, Farbe &amp; Schärfe nach Aufnahme</string>
+    <string name="settings_section_capture">Aufnahme &amp; Verarbeitung</string>
+    <string name="settings_section_framing">Bildkomposition &amp; Hilfen</string>
+    <string name="settings_section_device">Uhr &amp; Gerät</string>
+</resources>

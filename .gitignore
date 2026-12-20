@@ -1,0 +1,40 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Gradle & Kotlin build artifacts
+.gradle/
+.kotlin/
+/build/
+/*/build/
+.externalNativeBuild/
+.cxx/
+
+# Local machine configuration & secrets
+/local.properties
+*.jks
+*.keystore
+keystore.properties
+
+# Android Studio / IntelliJ IDEA
+*.iml
+/.idea/caches/
+/.idea/libraries/
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/deviceManager.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/runConfigurations.xml
+/.idea/tasks.xml
+/.idea/shelf/
+/captures/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+*~

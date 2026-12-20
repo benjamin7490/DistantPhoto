@@ -1,0 +1,75 @@
+name: Release APKs
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build matching Mobile & Wear APKs
+        run: |
+          # Build both modules together so they share the exact same signing key
+          # (required by Wear OS Data Layer pairing between phone and watch).
+          ./gradlew :mobile:assembleDebug :wear:assembleDebug
+
+      - name: Prepare release APK files
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p release-assets
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk "release-assets/distant-photo-mobile-${TAG}.apk"
+          cp wear/build/outputs/apk/debug/wear-debug.apk "release-assets/distant-photo-wear-${TAG}.apk"
+          ls -lh release-assets
+
+      - name: Create GitHub Release with Auto-Generated Changelog
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Distant Photo ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ### Downloads
+            Install **both** APKs from this same release (they share the same signature required for Wear OS pairing):
+            - **Phone (Android 9.0+ / API 28+):** `distant-photo-mobile-${{ steps.meta.outputs.tag }}.apk`
+            - **Watch (Wear OS 3.0+ / API 30+):** `distant-photo-wear-${{ steps.meta.outputs.tag }}.apk`
+
+            > *Note: Tested only on Fairphone 6 & OnePlus Watch 4. Compatibility on other devices is untested.*
+          files: |
+            release-assets/distant-photo-mobile-${{ steps.meta.outputs.tag }}.apk
+            release-assets/distant-photo-wear-${{ steps.meta.outputs.tag }}.apk
