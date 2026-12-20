@@ -3,13 +3,17 @@ package com.distantphoto.app.wear.presentation
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BurstMode
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
@@ -51,11 +56,14 @@ import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.HdrOn
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RawOn
@@ -133,7 +141,7 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-private enum class WatchOverlay { NONE, SETTINGS, REVIEW_THUMB }
+private enum class WatchOverlay { NONE, SETTINGS, MODE_PICKER, RES_PICKER, REVIEW_THUMB }
 
 @Composable
 fun WatchCameraScreen(
@@ -144,6 +152,7 @@ fun WatchCameraScreen(
     captureEvents: SharedFlow<CaptureEvent>,
     rotaryZoomEvents: SharedFlow<Float>,
     onViewfinderRotaryActiveChanged: (Boolean) -> Unit,
+    onOverlayVisibleChanged: (Boolean) -> Unit,
     onWakePhone: () -> Unit,
     onSendCommand: (RemoteCommand) -> Unit,
     onHapticTick: (Boolean) -> Unit,
@@ -197,6 +206,10 @@ fun WatchCameraScreen(
     val photoSavedLabel = stringResource(SharedR.string.toast_photo_saved)
     val videoSavedLabel = stringResource(SharedR.string.toast_video_saved)
     val errorLabel = stringResource(SharedR.string.toast_error)
+
+    LaunchedEffect(overlay) {
+        onOverlayVisibleChanged(overlay != WatchOverlay.NONE)
+    }
 
     LaunchedEffect(viewfinderRotaryActive) {
         onViewfinderRotaryActiveChanged(viewfinderRotaryActive)
@@ -317,13 +330,10 @@ fun WatchCameraScreen(
                                     onSendCommand(RemoteCommand.ToggleLens)
                                 }
                             },
-                            onLongPress = { offset ->
-                                if (viewSize.width > 0 && viewSize.height > 0) {
-                                    val nx = (offset.x / viewSize.width).coerceIn(0.05f, 0.95f)
-                                    val ny = (offset.y / viewSize.height).coerceIn(0.05f, 0.95f)
-                                    focusPoint = Triple(nx, ny, true)
+                            onLongPress = {
+                                if (!state.isRecording && !state.isIntervalRunning) {
                                     onHapticTick(true)
-                                    onSendCommand(RemoteCommand.LockAeAf(nx, ny))
+                                    overlay = WatchOverlay.MODE_PICKER
                                 }
                             }
                         )
@@ -660,10 +670,22 @@ fun WatchCameraScreen(
                                 .clip(CircleShape)
                                 .background(WatchGlass)
                                 .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                .clickable(enabled = !state.isRecording) {
-                                    onHapticTick(false)
-                                    val next = if (state.mode == CaptureMode.PHOTO) CaptureMode.VIDEO else CaptureMode.PHOTO
-                                    onSendCommand(RemoteCommand.SetMode(next))
+                                .pointerInput(state.mode, state.isRecording) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            if (!state.isRecording) {
+                                                onHapticTick(false)
+                                                val next = if (state.mode == CaptureMode.PHOTO) CaptureMode.VIDEO else CaptureMode.PHOTO
+                                                onSendCommand(RemoteCommand.SetMode(next))
+                                            }
+                                        },
+                                        onLongPress = {
+                                            if (!state.isRecording) {
+                                                onHapticTick(true)
+                                                overlay = WatchOverlay.MODE_PICKER
+                                            }
+                                        },
+                                    )
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -776,8 +798,12 @@ fun WatchCameraScreen(
             }
         }
 
-        // Hardware-Aware Settings Overlay
-        if (overlay == WatchOverlay.SETTINGS) {
+        // Hardware-Aware Settings Overlay (smooth spring transition + paused background stream!)
+        AnimatedVisibility(
+            visible = overlay == WatchOverlay.SETTINGS,
+            enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.92f),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.94f),
+        ) {
             WatchSettingsOverlay(
                 state = state,
                 fillCircle = fillCircle,
@@ -786,20 +812,16 @@ fun WatchCameraScreen(
                 onToggleGrid = { onHapticTick(false); showGrid = !showGrid },
                 onCyclePhotoSubMode = {
                     onHapticTick(false)
-                    val list = PhotoSubMode.entries.filter { it != PhotoSubMode.PRO || caps.supportsManualPro }
-                    onSendCommand(RemoteCommand.SetPhotoSubMode(list[(list.indexOf(state.photoSubMode) + 1) % list.size]))
+                    overlay = WatchOverlay.MODE_PICKER
                 },
                 onCycleVideoSubMode = {
                     onHapticTick(false)
-                    val list = VideoSubMode.entries.filter { it != VideoSubMode.SLOW_MOTION || caps.supportedSlowMoSpeeds.isNotEmpty() }
-                    onSendCommand(RemoteCommand.SetVideoSubMode(list[(list.indexOf(state.videoSubMode) + 1) % list.size]))
+                    overlay = WatchOverlay.MODE_PICKER
                 },
                 onCyclePhotoResolution = {
                     onHapticTick(false)
-                    val list = caps.photoResolutions
-                    if (list.isNotEmpty()) {
-                        val idx = list.indexOfFirst { it.id == state.selectedResolutionId }
-                        onSendCommand(RemoteCommand.SetPhotoResolution(list[(idx + 1) % list.size].id))
+                    if (caps.photoResolutions.size > 1) {
+                        overlay = WatchOverlay.RES_PICKER
                     } else {
                         onSendCommand(RemoteCommand.SetHighResMode(!state.highResMode))
                     }
@@ -871,6 +893,61 @@ fun WatchCameraScreen(
                 onClose = {
                     onHapticTick(false)
                     overlay = WatchOverlay.NONE
+                },
+            )
+        }
+
+        // Animated Visual Mode Picker (triggered by long-pressing the viewfinder or mode button!)
+        AnimatedVisibility(
+            visible = overlay == WatchOverlay.MODE_PICKER,
+            enter = fadeIn(tween(170)) + scaleIn(
+                initialScale = 0.86f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+            ),
+            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.90f),
+        ) {
+            WatchModePickerOverlay(
+                state = state,
+                onSelectCaptureMode = { mode ->
+                    onHapticTick(false)
+                    onSendCommand(RemoteCommand.SetMode(mode))
+                },
+                onSelectPhotoSubMode = { sub ->
+                    onHapticTick(true)
+                    onSendCommand(RemoteCommand.SetPhotoSubMode(sub))
+                    overlay = WatchOverlay.NONE
+                },
+                onSelectVideoSubMode = { sub ->
+                    onHapticTick(true)
+                    onSendCommand(RemoteCommand.SetVideoSubMode(sub))
+                    overlay = WatchOverlay.NONE
+                },
+                onClose = {
+                    onHapticTick(false)
+                    overlay = WatchOverlay.NONE
+                },
+            )
+        }
+
+        // Animated Direct Photo Resolution Picker (50 MP / 13 MP / 8 MP / 5 MP / 3 MP in 1 tap!)
+        AnimatedVisibility(
+            visible = overlay == WatchOverlay.RES_PICKER,
+            enter = fadeIn(tween(150)) + scaleIn(
+                initialScale = 0.88f,
+                animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+            ),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.92f),
+        ) {
+            WatchResolutionPickerOverlay(
+                state = state,
+                onSelectResolution = { resId ->
+                    onHapticTick(true)
+                    onSendCommand(RemoteCommand.SetPhotoResolution(resId))
+                    overlay = WatchOverlay.SETTINGS
+                },
+                onClose = {
+                    onHapticTick(false)
+                    overlay = WatchOverlay.SETTINGS
                 },
             )
         }
@@ -1340,4 +1417,224 @@ private fun formatWatchDuration(totalSeconds: Long): String {
     val m = totalSeconds / 60
     val s = totalSeconds % 60
     return String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+@Composable
+private fun WatchModePickerOverlay(
+    state: RemoteCameraState,
+    onSelectCaptureMode: (CaptureMode) -> Unit,
+    onSelectPhotoSubMode: (PhotoSubMode) -> Unit,
+    onSelectVideoSubMode: (VideoSubMode) -> Unit,
+    onClose: () -> Unit,
+) {
+    val caps = state.capabilities
+    val photoModes = remember(caps.supportsManualPro) {
+        PhotoSubMode.entries.filter { it != PhotoSubMode.PRO || caps.supportsManualPro }
+    }
+    val videoModes = remember(caps.supportedSlowMoSpeeds) {
+        VideoSubMode.entries.filter { it != VideoSubMode.SLOW_MOTION || caps.supportedSlowMoSpeeds.isNotEmpty() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.88f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Top Photo / Video quick toggle pill
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E222B))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                CaptureMode.entries.forEach { mode ->
+                    val active = state.mode == mode
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) WatchAccent else Color.Transparent)
+                            .clickable { onSelectCaptureMode(mode) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = if (mode == CaptureMode.PHOTO) {
+                                stringResource(SharedR.string.mode_photo)
+                            } else {
+                                stringResource(SharedR.string.mode_video)
+                            },
+                            color = if (active) WatchPureBlack else Color.White.copy(alpha = 0.78f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            if (state.mode == CaptureMode.PHOTO) {
+                // 2-column visual grid of photo modes — 1 tap to select!
+                photoModes.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        pair.forEach { sub ->
+                            val selected = state.photoSubMode == sub
+                            val icon = when (sub) {
+                                PhotoSubMode.NIGHT -> Icons.Rounded.NightlightRound
+                                PhotoSubMode.PORTRAIT -> Icons.Rounded.Person
+                                PhotoSubMode.STANDARD -> Icons.Rounded.CameraAlt
+                                PhotoSubMode.HDR -> Icons.Rounded.HdrOn
+                                PhotoSubMode.PRO -> Icons.Rounded.Tune
+                                PhotoSubMode.INTERVAL -> Icons.Rounded.BurstMode
+                            }
+                            WatchModeGridTile(
+                                label = watchPhotoSubLabel(sub),
+                                icon = icon,
+                                selected = selected,
+                                onClick = { onSelectPhotoSubMode(sub) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                videoModes.forEach { sub ->
+                    val selected = state.videoSubMode == sub
+                    val icon = when (sub) {
+                        VideoSubMode.SLOW_MOTION -> Icons.Rounded.SlowMotionVideo
+                        VideoSubMode.STANDARD -> Icons.Rounded.Videocam
+                        VideoSubMode.TIMELAPSE -> Icons.Rounded.FastForward
+                    }
+                    WatchModeGridTile(
+                        label = watchVideoSubLabel(sub),
+                        icon = icon,
+                        selected = selected,
+                        onClick = { onSelectVideoSubMode(sub) },
+                        modifier = Modifier.fillMaxWidth(0.86f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF232730))
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchModeGridTile(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (selected) WatchAccent else Color(0xFF1D212A)
+    val fg = if (selected) WatchPureBlack else Color.White.copy(alpha = 0.90f)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(
+                width = 1.dp,
+                color = if (selected) WatchAccent else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun WatchResolutionPickerOverlay(
+    state: RemoteCameraState,
+    onSelectResolution: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val options = state.capabilities.photoResolutions
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.90f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                text = stringResource(SharedR.string.settings_photo_resolution),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            options.forEach { opt ->
+                val selected = opt.id == state.selectedResolutionId
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.84f)
+                        .clip(CircleShape)
+                        .background(if (selected) WatchAccent else Color(0xFF1D212A))
+                        .clickable { onSelectResolution(opt.id) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = opt.mpLabel,
+                        color = if (selected) WatchPureBlack else Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF232730))
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+            }
+        }
+    }
 }

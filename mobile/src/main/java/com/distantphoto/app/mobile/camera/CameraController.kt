@@ -1200,21 +1200,32 @@ class CameraController(
 
             val savedUri = withContext(Dispatchers.Default) {
                 if (frames.isEmpty()) return@withContext null
-                val superRes = ImageProcessing.buildSuperResUltraHighRes(frames, target.width, target.height)
-                frames.forEach { if (it !== superRes && !it.isRecycled) it.recycle() }
-                val cropped = ImageProcessing.applyAspectRatioCrop(superRes, cur.photoAspectRatio)
-                if (cropped !== superRes) superRes.recycle()
-                val enhanced = if (cur.aiEnhanceEnabled) {
-                    ImageProcessing.applyAiAutoEnhance(cropped).also { if (it !== cropped) cropped.recycle() }
-                } else cropped
-                val finalBmp = if (cur.lensFacing == LensFacing.FRONT && cur.mirrorSelfie) {
-                    ImageProcessing.mirrorHorizontal(enhanced).also { enhanced.recycle() }
-                } else enhanced
-                val mp = ((finalBmp.width.toLong() * finalBmp.height.toLong()) / 1_000_000.0).roundToInt()
-                val uri = saveBitmapToGallery(finalBmp, "DP_${mp}MP_", 98)
-                dispatchBitmapThumbnail(finalBmp)
-                finalBmp.recycle()
-                uri
+                try {
+                    val superRes = ImageProcessing.buildSuperResUltraHighRes(
+                        frames = frames,
+                        targetW = target.width,
+                        targetH = target.height,
+                        applyAiEnhance = cur.aiEnhanceEnabled,
+                    )
+                    frames.forEach { if (it !== superRes && !it.isRecycled) it.recycle() }
+                    val cropped = ImageProcessing.applyAspectRatioCrop(superRes, cur.photoAspectRatio)
+                    if (cropped !== superRes) superRes.recycle()
+                    val finalBmp = if (cur.lensFacing == LensFacing.FRONT && cur.mirrorSelfie) {
+                        ImageProcessing.mirrorHorizontal(cropped).also { cropped.recycle() }
+                    } else cropped
+                    val mp = ((finalBmp.width.toLong() * finalBmp.height.toLong()) / 1_000_000.0).roundToInt()
+                    val uri = saveBitmapToGallery(finalBmp, "DP_${mp}MP_", 96)
+                    dispatchBitmapThumbnail(finalBmp)
+                    finalBmp.recycle()
+                    uri
+                } catch (t: Throwable) {
+                    Log.e(TAG, "50MP Super-Res failed (memory/error): ${t.message}", t)
+                    // Graceful fallback: save the clean first frame instead of crashing!
+                    val fallback = frames.firstOrNull { !it.isRecycled }
+                    val uri = fallback?.let { saveBitmapToGallery(it, "DP_", 95) }
+                    frames.forEach { if (!it.isRecycled) it.recycle() }
+                    uri
+                }
             }
 
             updateState { it.copy(isCapturingPhoto = false, multiFrameProgress = 0f, hasThumbnail = savedUri != null || it.hasThumbnail) }

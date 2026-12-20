@@ -108,6 +108,9 @@ class WatchWearClient(
     private var lastStateReceivedMs: Long = 0L
     @Volatile
     private var isWifiReceiving: Boolean = false
+
+    @Volatile
+    var pauseDecoding: Boolean = false
     @Volatile
     private var activeWifiNetwork: Network? = null
     private var wifiNetworkCallbackRegistered = false
@@ -350,13 +353,11 @@ class WatchWearClient(
     }
 
     private fun decodeFrameZeroGc(bytes: ByteArray): PreviewFrame? = synchronized(decodeLock) {
+        if (pauseDecoding) {
+            lastFrameReceivedMs = System.currentTimeMillis()
+            return null
+        }
         try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val w = bounds.outWidth
-            val h = bounds.outHeight
-            if (w <= 0 || h <= 0) return null
-
             val idx = slotIndex
             slotIndex = (slotIndex + 1) and 1
 
@@ -365,7 +366,7 @@ class WatchWearClient(
                 inMutable = true
                 inPreferredConfig = Bitmap.Config.RGB_565
                 inSampleSize = 1
-                if (existing != null && !existing.isRecycled && existing.width == w && existing.height == h) {
+                if (existing != null && !existing.isRecycled) {
                     inBitmap = existing
                 }
             }

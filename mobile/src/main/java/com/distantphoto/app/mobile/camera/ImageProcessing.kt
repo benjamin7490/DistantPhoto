@@ -621,70 +621,88 @@ object ImageProcessing {
     }
 
     /**
-     * Multi-frame Super-Resolution reconstruction (e.g. 50 MP / 8192x6144) for Quad-Bayer sensors
-     * whose HAL restricts third-party apps from native unbinned JPEG output:
-     * merges multiple aligned frames to suppress noise, then upscales to the full sensor resolution.
+     * Memory-safe Strip-Based Multi-Frame Super-Resolution (e.g. 50 MP / 8192x6144):
+     * Processes in 256-row horizontal strips (uses ~12 MB instead of ~250 MB Java heap!),
+     * applies optional AI Auto-Enhance BEFORE upscaling (saving another 200 MB!),
+     * then upscales cleanly to the full sensor resolution.
      */
-    fun buildSuperResUltraHighRes(frames: List<Bitmap>, targetW: Int, targetH: Int): Bitmap {
-        val base = if (frames.size > 1) {
-            // Denoise stack first without excessive night brightening
-            val anchor = frames.first()
-            val w = anchor.width
-            val h = anchor.height
-            val valid = frames.filter { it.width == w && it.height == h }
-            if (valid.size <= 1) {
-                anchor
-            } else {
-                val total = w * h
-                val aPx = IntArray(total)
-                anchor.getPixels(aPx, 0, w, 0, 0, w, h)
-                val rAcc = FloatArray(total)
-                val gAcc = FloatArray(total)
-                val bAcc = FloatArray(total)
-                val wAcc = FloatArray(total)
-                for (i in 0 until total) {
-                    val c = aPx[i]
-                    rAcc[i] = ((c shr 16) and 0xFF).toFloat()
-                    gAcc[i] = ((c shr 8) and 0xFF).toFloat()
-                    bAcc[i] = (c and 0xFF).toFloat()
-                    wAcc[i] = 1f
+    fun buildSuperResUltraHighRes(
+        frames: List<Bitmap>,
+        targetW: Int,
+        targetH: Int,
+        applyAiEnhance: Boolean = false,
+    ): Bitmap {
+        val anchor = frames.first()
+        val w = anchor.width
+        val h = anchor.height
+        val valid = frames.filter { it.width == w && it.height == h }
+
+        val mergedBase = if (valid.size > 1) {
+            val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val stripH = 256
+            val aStrip = IntArray(w * stripH)
+            val tmpStrip = IntArray(w * stripH)
+            val rAcc = IntArray(w * stripH)
+            val gAcc = IntArray(w * stripH)
+            val bAcc = IntArray(w * stripH)
+            val wAcc = IntArray(w * stripH)
+
+            var y = 0
+            while (y < h) {
+                val rows = min(stripH, h - y)
+                val count = w * rows
+                anchor.getPixels(aStrip, 0, w, 0, y, w, rows)
+                for (i in 0 until count) {
+                    val c = aStrip[i]
+                    rAcc[i] = (c shr 16) and 0xFF
+                    gAcc[i] = (c shr 8) and 0xFF
+                    bAcc[i] = c and 0xFF
+                    wAcc[i] = 1
                 }
-                val tmp = IntArray(total)
                 for (f in 1 until valid.size) {
-                    valid[f].getPixels(tmp, 0, w, 0, 0, w, h)
-                    for (i in 0 until total) {
-                        val c = tmp[i]
+                    valid[f].getPixels(tmpStrip, 0, w, 0, y, w, rows)
+                    for (i in 0 until count) {
+                        val c = tmpStrip[i]
                         val r = (c shr 16) and 0xFF
                         val g = (c shr 8) and 0xFF
                         val b = c and 0xFF
-                        val a = aPx[i]
+                        val a = aStrip[i]
                         val diff = abs(r - ((a shr 16) and 0xFF)) + abs(g - ((a shr 8) and 0xFF)) + abs(b - (a and 0xFF))
                         if (diff < 50) {
                             rAcc[i] += r
                             gAcc[i] += g
                             bAcc[i] += b
-                            wAcc[i] += 1f
+                            wAcc[i] += 1
                         }
                     }
                 }
-                for (i in 0 until total) {
-                    val inv = 1f / wAcc[i]
-                    val r = (rAcc[i] * inv).roundToInt().coerceIn(0, 255)
-                    val g = (gAcc[i] * inv).roundToInt().coerceIn(0, 255)
-                    val b = (bAcc[i] * inv).roundToInt().coerceIn(0, 255)
-                    aPx[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                for (i in 0 until count) {
+                    val cnt = wAcc[i]
+                    val r = (rAcc[i] / cnt).coerceIn(0, 255)
+                    val g = (gAcc[i] / cnt).coerceIn(0, 255)
+                    val b = (bAcc[i] / cnt).coerceIn(0, 255)
+                    aStrip[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(aPx, 0, w, 0, 0, w, h) }
+                outBmp.setPixels(aStrip, 0, w, 0, y, w, rows)
+                y += rows
             }
+            outBmp
         } else {
-            frames.first()
+            anchor
         }
 
-        val isPortrait = base.height > base.width
+        // Apply AI Auto-Enhance on the compact 13 MP merged base BEFORE upscaling to 50 MP!
+        val enhancedBase = if (applyAiEnhance) {
+            applyAiAutoEnhance(mergedBase).also {
+                if (mergedBase !== anchor && mergedBase !== it) mergedBase.recycle()
+            }
+        } else mergedBase
+
+        val isPortrait = enhancedBase.height > enhancedBase.width
         val outW = if (isPortrait) minOf(targetW, targetH) else maxOf(targetW, targetH)
         val outH = if (isPortrait) maxOf(targetW, targetH) else minOf(targetW, targetH)
-        val scaled = Bitmap.createScaledBitmap(base, outW, outH, true)
-        if (base !== frames.first() && base !== scaled) base.recycle()
+        val scaled = Bitmap.createScaledBitmap(enhancedBase, outW, outH, true)
+        if (enhancedBase !== anchor && enhancedBase !== scaled) enhancedBase.recycle()
         return scaled
     }
 }

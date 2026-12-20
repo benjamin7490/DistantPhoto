@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
                     captureEvents = wearClient.captureEvents,
                     rotaryZoomEvents = _rotaryZoomEvents.asSharedFlow(),
                     onViewfinderRotaryActiveChanged = { active -> viewfinderRotaryActive = active },
+                    onOverlayVisibleChanged = { overlayOpen -> wearClient.pauseDecoding = overlayOpen },
                     onWakePhone = { wearClient.wakePhone() },
                     onSendCommand = { wearClient.sendCommand(it) },
                     onHapticTick = { strong -> triggerHaptic(strong) },
