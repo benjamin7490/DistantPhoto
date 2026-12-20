@@ -6,6 +6,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -96,11 +97,13 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -138,6 +141,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -167,39 +171,59 @@ fun WatchCameraScreen(
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var lastZoomTouchMs by remember { mutableLongStateOf(0L) }
     var showZoomArc by remember { mutableStateOf(false) }
-    var rotaryAccum by remember { mutableFloatStateOf(0f) }
     var lastRotaryEventMs by remember { mutableLongStateOf(0L) }
     var lastRotaryHapticMs by remember { mutableLongStateOf(0L) }
+    var optimisticZoom by remember { mutableFloatStateOf(state.zoomRatio) }
+    var pendingZoomToSend by remember { mutableFloatStateOf(-1f) }
+    var lastSentZoom by remember { mutableFloatStateOf(-1f) }
+
+    val latestMinZoom by rememberUpdatedState(state.minZoomRatio)
+    val latestMaxZoom by rememberUpdatedState(state.maxZoomRatio)
+
+    // Keep optimistic zoom in sync with phone whenever user isn't actively turning crown
+    LaunchedEffect(state.zoomRatio) {
+        if (System.currentTimeMillis() - lastZoomTouchMs > 380L) {
+            optimisticZoom = state.zoomRatio
+        }
+    }
+
+    // Coalesced 65ms zoom sender: eliminates Bluetooth/Wi-Fi queue backlog so phone camera zooms smoothly!
+    LaunchedEffect(Unit) {
+        while (true) {
+            val target = pendingZoomToSend
+            if (target > 0f && abs(target - lastSentZoom) > 0.015f) {
+                lastSentZoom = target
+                onSendCommand(RemoteCommand.SetZoom(target))
+            }
+            delay(65L)
+        }
+    }
 
     fun handleAdaptiveRotaryDelta(deltaPx: Float) {
         val now = System.currentTimeMillis()
         val dtMs = (now - lastRotaryEventMs).coerceIn(8L, 500L)
         lastRotaryEventMs = now
 
-        // Gentle, predictable velocity curve:
-        // Slow turn -> fine 0.1x steps; brisk full turn -> smooth sweep (~1.2 full turns from 1x to 10x)
         val velocityBoost = when {
-            dtMs < 30L && abs(deltaPx) >= 5f -> 1.5f
-            dtMs < 65L -> 1.2f
+            dtMs < 30L && abs(deltaPx) >= 5f -> 1.45f
+            dtMs < 65L -> 1.18f
             else -> 1.0f
         }
-        rotaryAccum += deltaPx * velocityBoost
+        val factor = exp((deltaPx * velocityBoost) * 0.0046).toFloat()
+        val next = (optimisticZoom * factor).coerceIn(latestMinZoom, latestMaxZoom)
+        optimisticZoom = next
+        pendingZoomToSend = next
+        lastZoomTouchMs = now
 
-        if (abs(rotaryAccum) >= 12f) {
-            val steps = (rotaryAccum / 26f).coerceIn(-1.2f, 1.2f)
-            rotaryAccum = 0f
-            // Gentle micro-haptic throttled to >= 220ms so spinning feels silky, never harsh
-            if (now - lastRotaryHapticMs >= 220L) {
-                lastRotaryHapticMs = now
-                onRotarySoftTick()
-            }
-            onSendCommand(RemoteCommand.ZoomDelta(steps))
-            lastZoomTouchMs = now
+        if (now - lastRotaryHapticMs >= 220L) {
+            lastRotaryHapticMs = now
+            onRotarySoftTick()
         }
     }
 
     val focusRequester = remember { FocusRequester() }
     val caps = state.capabilities
+    val isRoundScreen = LocalConfiguration.current.isScreenRound
     val hasLiveFeed = linkStatus.isReceivingStream || (state.cameraReady && previewFrameFlow.value != null)
     val viewfinderRotaryActive = hasLiveFeed && overlay == WatchOverlay.NONE
 
@@ -299,17 +323,13 @@ fun WatchCameraScreen(
                     .focusable()
                     // Vertical drag zoom fallback for Wear OS watches without a rotating crown!
                     .pointerInput(Unit) {
-                        var dragAccum = 0f
                         detectVerticalDragGestures(
-                            onDragEnd = { dragAccum = 0f },
                             onVerticalDrag = { _, dragAmount ->
-                                dragAccum -= dragAmount
-                                if (abs(dragAccum) >= 24f) {
-                                    val steps = (dragAccum / 24f).coerceIn(-2f, 2f)
-                                    dragAccum = 0f
-                                    onSendCommand(RemoteCommand.ZoomDelta(steps))
-                                    lastZoomTouchMs = System.currentTimeMillis()
-                                }
+                                val factor = exp(-dragAmount * 0.0055).toFloat()
+                                val next = (optimisticZoom * factor).coerceIn(latestMinZoom, latestMaxZoom)
+                                optimisticZoom = next
+                                pendingZoomToSend = next
+                                lastZoomTouchMs = System.currentTimeMillis()
                             }
                         )
                     }
@@ -342,6 +362,7 @@ fun WatchCameraScreen(
                 LivePreviewLayer(
                     previewFrameFlow = previewFrameFlow,
                     fillCircle = fillCircle,
+                    rotationDegrees = -state.previewRotationDeg.toFloat(),
                 )
 
                 if (showGrid) {
@@ -408,7 +429,7 @@ fun WatchCameraScreen(
                     val logMin = ln(state.minZoomRatio.coerceAtLeast(0.4f).toDouble())
                     val logMax = ln(state.maxZoomRatio.coerceAtLeast(1.1f).toDouble())
                     val progress = if (logMax > logMin) {
-                        ((ln(state.zoomRatio.coerceAtLeast(0.4f).toDouble()) - logMin) / (logMax - logMin)).toFloat().coerceIn(0f, 1f)
+                        ((ln(optimisticZoom.coerceAtLeast(0.4f).toDouble()) - logMin) / (logMax - logMin)).toFloat().coerceIn(0f, 1f)
                     } else 0f
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -436,11 +457,11 @@ fun WatchCameraScreen(
                     }
                 }
 
-                // Top Status Capsule
+                // Top Status Capsule (adapts top inset for both round & square Wear OS screens!)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 10.dp),
+                        .padding(top = if (isRoundScreen) 10.dp else 6.dp),
                 ) {
                     when {
                         state.isRecording -> {
@@ -488,8 +509,11 @@ fun WatchCameraScreen(
                                     .background(WatchGlass)
                                     .clickable {
                                         val presets = caps.zoomStops.ifEmpty { listOf(1.0f, 2.0f) }
-                                        val next = presets.firstOrNull { it > state.zoomRatio + 0.15f } ?: presets.first()
+                                        val next = presets.firstOrNull { it > optimisticZoom + 0.15f } ?: presets.first()
                                         onHapticTick(false)
+                                        optimisticZoom = next
+                                        pendingZoomToSend = next
+                                        lastSentZoom = next
                                         onSendCommand(RemoteCommand.SetZoom(next))
                                         lastZoomTouchMs = System.currentTimeMillis()
                                     }
@@ -504,7 +528,7 @@ fun WatchCameraScreen(
                                         .background(if (linkStatus.isReceivingStream) WatchGreen else WatchAmber)
                                 )
                                 Text(
-                                    text = formatWatchZoom(state.zoomRatio),
+                                    text = formatWatchZoom(optimisticZoom),
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -580,6 +604,22 @@ fun WatchCameraScreen(
                             Icon(Icons.Rounded.Timer, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
                         }
                     }
+
+                    // Always-visible Full-Frame / Fill-Circle framing toggle (never hidden by gallery thumb!)
+                    WatchMicroButton(
+                        onClick = {
+                            onHapticTick(false)
+                            fillCircle = !fillCircle
+                        },
+                        highlighted = !fillCircle,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CropFree,
+                            contentDescription = null,
+                            tint = if (!fillCircle) WatchAccent else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
 
                 // Right Edge Quick Micro-Controls: Settings & Last Capture Thumbnail
@@ -617,29 +657,18 @@ fun WatchCameraScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                    } else {
-                        WatchMicroButton(
-                            onClick = {
-                                onHapticTick(false)
-                                fillCircle = !fillCircle
-                            },
-                            highlighted = !fillCircle,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CropFree,
-                                contentDescription = null,
-                                tint = if (!fillCircle) WatchAccent else Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
                     }
                 }
 
-                // Bottom Ergonomic Curved Controls: Mode (or Video Pause!) | Shutter (Tap or Long-Press Burst!) | Flip Camera
+                // Bottom Ergonomic Controls: adapts bottom inset for round vs square Wear OS watches!
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 12.dp, start = 24.dp, end = 24.dp),
+                        .padding(
+                            bottom = if (isRoundScreen) 12.dp else 8.dp,
+                            start = if (isRoundScreen) 24.dp else 14.dp,
+                            end = if (isRoundScreen) 24.dp else 14.dp,
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1362,8 +1391,14 @@ private fun WatchShutterButton(
 private fun LivePreviewLayer(
     previewFrameFlow: StateFlow<PreviewFrame?>,
     fillCircle: Boolean,
+    rotationDegrees: Float,
 ) {
     val frame by previewFrameFlow.collectAsStateWithLifecycle()
+    val animatedRot by animateFloatAsState(
+        targetValue = rotationDegrees,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "watchPreviewRot",
+    )
     Canvas(modifier = Modifier.fillMaxSize()) {
         val current = frame ?: return@Canvas
         @Suppress("UNUSED_VARIABLE")
@@ -1373,18 +1408,28 @@ private fun LivePreviewLayer(
         val srcH = img.height.toFloat()
         if (srcW <= 0f || srcH <= 0f) return@Canvas
 
-        val scale = if (fillCircle) maxOf(size.width / srcW, size.height / srcH) else minOf(size.width / srcW, size.height / srcH)
+        // Account for 90/-90 deg rotation when computing Fit vs Fill scale so image is NEVER stretched!
+        val isQuarterTurn = abs(rotationDegrees) > 45f && abs(rotationDegrees) < 135f
+        val visW = if (isQuarterTurn) srcH else srcW
+        val visH = if (isQuarterTurn) srcW else srcH
+        val scale = if (fillCircle) {
+            maxOf(size.width / visW, size.height / visH)
+        } else {
+            minOf(size.width / visW, size.height / visH)
+        }
         val dstW = (srcW * scale).roundToInt()
         val dstH = (srcH * scale).roundToInt()
         val dstX = ((size.width - dstW) / 2f).roundToInt()
         val dstY = ((size.height - dstH) / 2f).roundToInt()
 
-        drawImage(
-            image = img,
-            dstOffset = IntOffset(dstX, dstY),
-            dstSize = IntSize(dstW, dstH),
-            filterQuality = FilterQuality.Low,
-        )
+        rotate(degrees = animatedRot, pivot = Offset(size.width / 2f, size.height / 2f)) {
+            drawImage(
+                image = img,
+                dstOffset = IntOffset(dstX, dstY),
+                dstSize = IntSize(dstW, dstH),
+                filterQuality = FilterQuality.Low,
+            )
+        }
     }
 }
 
@@ -1435,6 +1480,7 @@ private fun WatchModePickerOverlay(
         VideoSubMode.entries.filter { it != VideoSubMode.SLOW_MOTION || caps.supportedSlowMoSpeeds.isNotEmpty() }
     }
 
+    val isRound = LocalConfiguration.current.isScreenRound
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1445,7 +1491,10 @@ private fun WatchModePickerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 22.dp),
+                .padding(
+                    horizontal = if (isRound) 18.dp else 10.dp,
+                    vertical = if (isRound) 22.dp else 10.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

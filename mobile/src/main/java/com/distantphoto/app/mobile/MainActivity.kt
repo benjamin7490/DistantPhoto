@@ -41,6 +41,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -55,7 +64,12 @@ class MainActivity : ComponentActivity() {
             scope = lifecycleScope,
             onStateChanged = { state ->
                 wearBridge.sendState(state)
-                applyScreenBrightness(state.stealthDimScreen)
+                applyScreenBrightness(
+                    stealthDim = state.stealthDimScreen,
+                    frontRingLight = state.lensFacing == com.distantphoto.app.shared.LensFacing.FRONT &&
+                        state.flashMode == com.distantphoto.app.shared.FlashMode.TORCH,
+                    frontFlashBurst = cameraController.frontScreenFlashActive.value,
+                )
             },
             onCaptureEvent = { event ->
                 wearBridge.sendCaptureEvent(event)
@@ -123,7 +137,17 @@ class MainActivity : ComponentActivity() {
                     val exposureIndex by cameraController.exposureIndex.collectAsStateWithLifecycle()
                     val exposureRange by cameraController.exposureRange.collectAsStateWithLifecycle()
                     val isSpecialSurface by cameraController.isSpecialSurfaceActive.collectAsStateWithLifecycle()
+                    val frontScreenFlash by cameraController.frontScreenFlashActive.collectAsStateWithLifecycle()
                     val toast by cameraController.toastMessage.collectAsStateWithLifecycle()
+
+                    LaunchedEffect(frontScreenFlash, state.stealthDimScreen, state.lensFacing, state.flashMode) {
+                        applyScreenBrightness(
+                            stealthDim = state.stealthDimScreen,
+                            frontRingLight = state.lensFacing == com.distantphoto.app.shared.LensFacing.FRONT &&
+                                state.flashMode == com.distantphoto.app.shared.FlashMode.TORCH,
+                            frontFlashBurst = frontScreenFlash,
+                        )
+                    }
 
                     PhoneCameraScreen(
                         state = state,
@@ -131,6 +155,7 @@ class MainActivity : ComponentActivity() {
                         lastThumbnail = lastThumb,
                         lastMediaIsVideo = lastIsVideo,
                         shutterFlashTick = flashTick,
+                        frontScreenFlashActive = frontScreenFlash,
                         focusReticle = reticle,
                         exposureIndex = exposureIndex,
                         exposureRange = exposureRange,
@@ -321,10 +346,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyScreenBrightness(stealthDim: Boolean) {
+    private fun applyScreenBrightness(
+        stealthDim: Boolean,
+        frontRingLight: Boolean = false,
+        frontFlashBurst: Boolean = false,
+    ) {
         runOnUiThread {
             val lp = window.attributes
-            lp.screenBrightness = if (stealthDim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            lp.screenBrightness = when {
+                frontFlashBurst -> 1.0f
+                stealthDim -> 0.01f
+                frontRingLight -> 0.95f
+                else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
             window.attributes = lp
         }
     }

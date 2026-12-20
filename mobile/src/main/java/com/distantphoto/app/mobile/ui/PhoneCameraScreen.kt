@@ -37,16 +37,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -143,6 +147,7 @@ import com.distantphoto.app.mobile.wear.WatchConnectionStatus
 import com.distantphoto.app.shared.CaptureMode
 import com.distantphoto.app.shared.FlashMode
 import com.distantphoto.app.shared.GridOverlayMode
+import com.distantphoto.app.shared.LensFacing
 import com.distantphoto.app.shared.PhotoAspectRatio
 import com.distantphoto.app.shared.PhotoSubMode
 import com.distantphoto.app.shared.PreviewQuality
@@ -192,6 +197,7 @@ fun PhoneCameraScreen(
     lastThumbnail: Bitmap?,
     lastMediaIsVideo: Boolean,
     shutterFlashTick: Long,
+    frontScreenFlashActive: Boolean,
     focusReticle: FocusReticleEvent?,
     exposureIndex: Int,
     exposureRange: IntRange,
@@ -306,8 +312,12 @@ fun PhoneCameraScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                // Respect both status/navigation bars AND front camera punch-hole / notch (displayCutout) on every phone!
+                .windowInsetsPadding(
+                    WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .union(WindowInsets.navigationBars)
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // 1. Minimalist Top Bar (extracted so PhoneCameraScreen stays well below ART JIT limit!)
@@ -969,6 +979,32 @@ fun PhoneCameraScreen(
             }
         }
 
+        // Permanent Front-Camera White Ring-Light Border (when Front Lens + Flash TORCH is enabled!)
+        if (state.lensFacing == LensFacing.FRONT && state.flashMode == FlashMode.TORCH && !state.stealthDimScreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(
+                        width = 24.dp,
+                        color = Color(0xFFFFFBF2),
+                        shape = RoundedCornerShape(36.dp),
+                    )
+            )
+        }
+
+        // Full-Screen Bright White Flash Burst (when taking a Front Selfie with Flash ON / AUTO!)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = frontScreenFlashActive,
+            enter = fadeIn(tween(40)),
+            exit = fadeOut(tween(120)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFFFFDF7))
+            )
+        }
+
         // Stealth Screen-Dim Overlay
         if (state.stealthDimScreen) {
             Box(
@@ -1351,6 +1387,9 @@ private fun CameraSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        modifier = Modifier.windowInsetsPadding(
+            WindowInsets.statusBars.union(WindowInsets.displayCutout)
+        ),
         containerColor = PixelSurface,
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),

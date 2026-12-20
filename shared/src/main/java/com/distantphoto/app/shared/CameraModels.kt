@@ -355,6 +355,7 @@ data class RemoteCameraState(
     val availableExtensions: List<CameraExtensionMode> = listOf(CameraExtensionMode.NONE),
     val previewQuality: PreviewQuality = PreviewQuality.BALANCED,
     val stealthDimScreen: Boolean = false,
+    val previewRotationDeg: Int = 0,
     val cameraReady: Boolean = false,
     val phoneName: String = "Phone",
     val streamFps: Int = 0,
@@ -412,6 +413,7 @@ data class RemoteCameraState(
         put("availableExtensions", JSONArray().apply { availableExtensions.forEach { put(it.name) } })
         put("previewQuality", previewQuality.name)
         put("stealthDimScreen", stealthDimScreen)
+        put("previewRotationDeg", previewRotationDeg)
         put("cameraReady", cameraReady)
         put("phoneName", phoneName)
         put("streamFps", streamFps)
@@ -480,6 +482,7 @@ data class RemoteCameraState(
                 availableExtensions = extList,
                 previewQuality = PreviewQuality.fromName(obj.optString("previewQuality")),
                 stealthDimScreen = obj.optBoolean("stealthDimScreen", false),
+                previewRotationDeg = obj.optInt("previewRotationDeg", 0),
                 cameraReady = obj.optBoolean("cameraReady", false),
                 phoneName = obj.optString("phoneName", "Phone"),
                 streamFps = obj.optInt("streamFps", 0),

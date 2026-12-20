@@ -615,6 +615,72 @@ object ImageProcessing {
         return out
     }
 
+    /**
+     * Fast Laplacian-variance optical sharpness estimator (< 3 ms on a 256px center proxy).
+     * Higher score = crisper, motion-blur-free frame ("Lucky Imaging" / Anti-Blur Top Shot).
+     */
+    fun computeSharpnessScore(src: Bitmap): Double {
+        val w = src.width
+        val h = src.height
+        if (w < 16 || h < 16) return 0.0
+        val pw = 224
+        val ph = (224f * h / w).roundToInt().coerceIn(64, 300)
+        val proxy = Bitmap.createScaledBitmap(src, pw, ph, false)
+        val px = IntArray(pw * ph)
+        proxy.getPixels(px, 0, pw, 0, 0, pw, ph)
+        if (proxy !== src) proxy.recycle()
+
+        val luma = IntArray(pw * ph)
+        for (i in px.indices) {
+            val c = px[i]
+            luma[i] = (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+        }
+
+        // Measure Laplacian variance inside the central 70% region (where the subject usually is)
+        val x0 = (pw * 0.15f).toInt().coerceAtLeast(1)
+        val x1 = (pw * 0.85f).toInt().coerceAtMost(pw - 2)
+        val y0 = (ph * 0.15f).toInt().coerceAtLeast(1)
+        val y1 = (ph * 0.85f).toInt().coerceAtMost(ph - 2)
+
+        var sum = 0.0
+        var sumSq = 0.0
+        var count = 0
+        for (y in y0..y1) {
+            val row = y * pw
+            for (x in x0..x1) {
+                val idx = row + x
+                val lap = (-4 * luma[idx] + luma[idx - 1] + luma[idx + 1] + luma[idx - pw] + luma[idx + pw]).toDouble()
+                sum += lap
+                sumSq += lap * lap
+                count++
+            }
+        }
+        if (count == 0) return 0.0
+        val mean = sum / count
+        return (sumSq / count) - (mean * mean)
+    }
+
+    /**
+     * Picks the sharpest (least motion-blurred) frame from a rapid burst and recycles the rest.
+     */
+    fun pickSharpestFrame(frames: List<Bitmap>): Bitmap {
+        if (frames.size == 1) return frames.first()
+        var bestIdx = 0
+        var bestScore = -1.0
+        for (i in frames.indices) {
+            val score = computeSharpnessScore(frames[i])
+            if (score > bestScore) {
+                bestScore = score
+                bestIdx = i
+            }
+        }
+        val winner = frames[bestIdx]
+        for (i in frames.indices) {
+            if (i != bestIdx && !frames[i].isRecycled) frames[i].recycle()
+        }
+        return winner
+    }
+
     fun mirrorHorizontal(src: Bitmap): Bitmap {
         val matrix = android.graphics.Matrix().apply { postScale(-1f, 1f, src.width / 2f, src.height / 2f) }
         return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)

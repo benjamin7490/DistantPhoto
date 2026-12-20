@@ -8,6 +8,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.camera2.CaptureRequest
 import android.media.ExifInterface
 import android.media.MediaActionSound
@@ -139,6 +143,9 @@ class CameraController(
     private val _shutterFlashTick = MutableStateFlow(0L)
     val shutterFlashTick: StateFlow<Long> = _shutterFlashTick.asStateFlow()
 
+    private val _frontScreenFlashActive = MutableStateFlow(false)
+    val frontScreenFlashActive: StateFlow<Boolean> = _frontScreenFlashActive.asStateFlow()
+
     private val _focusReticle = MutableStateFlow<FocusReticleEvent?>(null)
     val focusReticle: StateFlow<FocusReticleEvent?> = _focusReticle.asStateFlow()
 
@@ -178,9 +185,40 @@ class CameraController(
     private var burstHoldJob: Job? = null
     private var toastJob: Job? = null
 
+    @Volatile
+    private var lastMotionSpeedRadSec: Float = 0f
+    private var gyroListener: SensorEventListener? = null
+    private var sensorManager: SensorManager? = null
+
+    private fun startMotionMonitor() {
+        if (gyroListener != null) return
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: return
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val gx = event.values[0]
+                val gy = event.values[1]
+                val gz = event.values[2]
+                val mag = kotlin.math.sqrt((gx * gx + gy * gy + gz * gz).toDouble()).toFloat()
+                lastMotionSpeedRadSec = max(mag, lastMotionSpeedRadSec * 0.82f)
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        sensorManager = sm
+        gyroListener = listener
+        sm.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun stopMotionMonitor() {
+        gyroListener?.let { sensorManager?.unregisterListener(it) }
+        gyroListener = null
+    }
+
     fun attach(owner: LifecycleOwner, view: PreviewView) {
         lifecycleOwner = owner
         previewView = view
+        startMotionMonitor()
         view.implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         view.scaleType = PreviewView.ScaleType.FILL_CENTER
 
@@ -216,6 +254,17 @@ class CameraController(
         }
         imageCapture?.targetRotation = targetRot
         videoCapture?.targetRotation = targetRot
+
+        val snappedPreviewRot = when {
+            degrees in 60..120 -> -90
+            degrees in 240..300 -> 90
+            degrees in 150..210 -> 180
+            degrees >= 330 || degrees <= 30 -> 0
+            else -> _state.value.previewRotationDeg
+        }
+        if (snappedPreviewRot != _state.value.previewRotationDeg) {
+            updateState { it.copy(previewRotationDeg = snappedPreviewRot) }
+        }
     }
 
     fun updateStreamFps(fps: Int) {
@@ -1291,48 +1340,60 @@ class CameraController(
             onDone?.invoke()
             return
         }
-        updateState { it.copy(isCapturingPhoto = true) }
-        _shutterFlashTick.value = System.currentTimeMillis()
-        playSound(MediaActionSound.SHUTTER_CLICK)
+        val cur = _state.value
+        val useFrontScreenFlash = !silentToast && cur.lensFacing == LensFacing.FRONT &&
+            (cur.flashMode == FlashMode.ON || cur.flashMode == FlashMode.AUTO)
 
-        val name = SimpleDateFormat("'DP_'yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-        val contentValues = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/DistantPhoto")
-        }
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(
-            context.contentResolver,
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            contentValues
-        ).build()
-
-        ic.takePicture(
-            outputOptions,
-            mainExecutor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    val uri = output.savedUri
-                    updateState { it.copy(isCapturingPhoto = false, hasThumbnail = uri != null || it.hasThumbnail) }
-                    if (!silentToast && !_state.value.isIntervalRunning) {
-                        onCaptureEvent(CaptureEvent(CaptureEvent.Kind.PHOTO_SAVED, ""))
-                    }
-                    if (uri != null) {
-                        _lastMediaUri.value = uri
-                        _lastMediaIsVideo.value = false
-                        extractAndDispatchPhotoThumbnail(uri)
-                    }
-                    onDone?.invoke()
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    Log.e(TAG, "Photo capture failed: ${exception.message}", exception)
-                    updateState { it.copy(isCapturingPhoto = false) }
-                    onCaptureEvent(CaptureEvent(CaptureEvent.Kind.ERROR, ""))
-                    onDone?.invoke()
-                }
+        scope.launch(Dispatchers.Main) {
+            updateState { it.copy(isCapturingPhoto = true) }
+            if (useFrontScreenFlash) {
+                _frontScreenFlashActive.value = true
+                delay(260L)
             }
-        )
+            _shutterFlashTick.value = System.currentTimeMillis()
+            playSound(MediaActionSound.SHUTTER_CLICK)
+
+            val name = SimpleDateFormat("'DP_'yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+            val contentValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/DistantPhoto")
+            }
+            val outputOptions = ImageCapture.OutputFileOptions.Builder(
+                context.contentResolver,
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                contentValues
+            ).build()
+
+            ic.takePicture(
+                outputOptions,
+                mainExecutor,
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                        if (useFrontScreenFlash) _frontScreenFlashActive.value = false
+                        val uri = output.savedUri
+                        updateState { it.copy(isCapturingPhoto = false, hasThumbnail = uri != null || it.hasThumbnail) }
+                        if (!silentToast && !_state.value.isIntervalRunning) {
+                            onCaptureEvent(CaptureEvent(CaptureEvent.Kind.PHOTO_SAVED, ""))
+                        }
+                        if (uri != null) {
+                            _lastMediaUri.value = uri
+                            _lastMediaIsVideo.value = false
+                            extractAndDispatchPhotoThumbnail(uri)
+                        }
+                        onDone?.invoke()
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        if (useFrontScreenFlash) _frontScreenFlashActive.value = false
+                        Log.e(TAG, "Photo capture failed: ${exception.message}", exception)
+                        updateState { it.copy(isCapturingPhoto = false) }
+                        onCaptureEvent(CaptureEvent(CaptureEvent.Kind.ERROR, ""))
+                        onDone?.invoke()
+                    }
+                }
+            )
+        }
     }
 
     private suspend fun captureInMemoryBitmap(): Bitmap? = suspendCancellableCoroutine { cont ->
@@ -1405,20 +1466,42 @@ class CameraController(
     private fun captureProcessedSinglePhoto(isPortrait: Boolean) {
         scope.launch {
             val cur = _state.value
+            val useFrontScreenFlash = cur.lensFacing == LensFacing.FRONT &&
+                (cur.flashMode == FlashMode.ON || cur.flashMode == FlashMode.AUTO)
+            // Anti-blur Top Shot: if hand motion is detected (> 0.25 rad/s) in high-quality mode,
+            // capture a rapid 3-frame micro-burst and pick the sharpest (least blurred) instant!
+            val useAntiBlurBurst = cur.highResMode && !useFrontScreenFlash &&
+                cur.photoSubMode != PhotoSubMode.PRO && lastMotionSpeedRadSec > 0.25f
+
             updateState { it.copy(isCapturingPhoto = true) }
+            if (useFrontScreenFlash) {
+                _frontScreenFlashActive.value = true
+                delay(260L)
+            }
             _shutterFlashTick.value = System.currentTimeMillis()
             playSound(MediaActionSound.SHUTTER_CLICK)
 
-            val raw = captureInMemoryBitmap()
+            val capturedFrames = mutableListOf<Bitmap>()
+            if (useAntiBlurBurst) {
+                for (i in 1..3) {
+                    captureInMemoryBitmap()?.let { capturedFrames.add(it) }
+                    if (i < 3) delay(50L)
+                }
+            } else {
+                captureInMemoryBitmap()?.let { capturedFrames.add(it) }
+            }
+
+            if (useFrontScreenFlash) _frontScreenFlashActive.value = false
             // Unlock shutter immediately after sensor capture so user can shoot again without waiting!
             updateState { it.copy(isCapturingPhoto = false) }
-            if (raw == null) return@launch
+            if (capturedFrames.isEmpty()) return@launch
 
-            // Show thumbnail immediately while Skia AI Auto-Enhance & JPEG save finish in background (~150 ms)
-            dispatchBitmapThumbnail(raw)
+            // Show thumbnail immediately while anti-blur selection + Skia AI Auto-Enhance finish in background
+            dispatchBitmapThumbnail(capturedFrames.first())
 
             scope.launch(Dispatchers.Default) {
                 val savedUri = try {
+                    val raw = ImageProcessing.pickSharpestFrame(capturedFrames)
                     val cropped = ImageProcessing.applyAspectRatioCrop(raw, cur.photoAspectRatio)
                     if (cropped !== raw) raw.recycle()
                     val aiTuned = if (cur.aiEnhanceEnabled && cur.photoSubMode != PhotoSubMode.PRO) {
@@ -1435,9 +1518,9 @@ class CameraController(
                     dispatchBitmapThumbnail(finalBmp)
                     finalBmp.recycle()
                     uri
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Log.e(TAG, "Processed photo save failed: ${e.message}", e)
-                    if (!raw.isRecycled) raw.recycle()
+                    capturedFrames.forEach { if (!it.isRecycled) it.recycle() }
                     null
                 }
 
@@ -1560,8 +1643,13 @@ class CameraController(
                     highlightFrame?.recycle()
                     return@withContext null
                 }
+                // Put the sharpest frame first as the alignment anchor for Night Sight / Super Night!
+                val ordered = if (frames.size > 1) {
+                    val bestIdx = frames.indices.maxByOrNull { ImageProcessing.computeSharpnessScore(frames[it]) } ?: 0
+                    if (bestIdx == 0) frames else listOf(frames[bestIdx]) + frames.filterIndexed { i, _ -> i != bestIdx }
+                } else frames
                 val merged = ImageProcessing.mergeNightFrames(
-                    frames = frames,
+                    frames = ordered,
                     isSuperNight = isSuper,
                     highlightFrame = highlightFrame,
                 )
@@ -1827,9 +1915,13 @@ class CameraController(
         val surface = sv.holder?.surface ?: return@withContext null
         if (!surface.isValid) return@withContext null
 
-        val scale = maxDim.toFloat() / max(sw, sh).toFloat()
-        val targetW = (sw * scale).roundToInt().coerceAtLeast(64)
-        val targetH = (sh * scale).roundToInt().coerceAtLeast(64)
+        // Use the true scaled visual dimensions of the SurfaceView (CameraX applies scaleX/scaleY
+        // to match sensor aspect ratio; ignoring them stretches the PixelCopy bitmap on the watch!)
+        val effW = (sv.width * kotlin.math.abs(sv.scaleX).coerceAtLeast(0.1f))
+        val effH = (sv.height * kotlin.math.abs(sv.scaleY).coerceAtLeast(0.1f))
+        val scale = maxDim.toFloat() / max(effW, effH)
+        val targetW = (effW * scale).roundToInt().coerceAtLeast(64)
+        val targetH = (effH * scale).roundToInt().coerceAtLeast(64)
 
         val dest = reusableCopyBitmap?.takeIf { !it.isRecycled && it.width == targetW && it.height == targetH }
             ?: Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
@@ -2004,6 +2096,7 @@ class CameraController(
     }
 
     fun release() {
+        stopMotionMonitor()
         cancelCountdown()
         stopIntervalometer()
         stopBurstHold()

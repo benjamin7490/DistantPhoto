@@ -107,7 +107,9 @@ object CameraCapabilityProbe {
         val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
 
-        val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        // Front cameras always support Screen Flash (white full-screen flash + permanent white ring-light!)
+        val hwFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        val hasFlash = hwFlash || lensFacing == LensFacing.FRONT
         val supportsManual = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
         val supportsRaw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
 
