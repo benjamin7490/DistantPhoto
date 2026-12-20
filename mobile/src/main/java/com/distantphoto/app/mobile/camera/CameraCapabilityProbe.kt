@@ -26,6 +26,7 @@ data class DiscoveredLenses(
     val ultraWideBackId: String? = null,
     val telephotoBackId: String? = null,
     val telephotoZoomRatio: Float = 3.0f,
+    val macroBackId: String? = null,
     val frontId: String? = null,
 )
 
@@ -82,12 +83,27 @@ object CameraCapabilityProbe {
             (teleEntry.second / mainFocal).roundToInt().toFloat().coerceIn(2f, 10f)
         } else 3.0f
 
+        // Detect dedicated rear Macro lens (e.g. 2 MP / 5 MP dedicated macro sensors on Xiaomi/Samsung/OnePlus/Motorola):
+        // Remaining back camera not used as main/UW/tele with close-focus capability (>= 12 diopters) or typical <= 6 MP macro sensor.
+        val assigned = setOfNotNull(logicalBack, mainBack, ultraWide, teleEntry?.first)
+        val macroBack = backIds.firstOrNull { id ->
+            if (id in assigned) return@firstOrNull false
+            val chars = runCatching { cm.getCameraCharacteristics(id) }.getOrNull() ?: return@firstOrNull false
+            val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+            val maxSize = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(ImageFormat.JPEG)
+                ?.maxByOrNull { it.width.toLong() * it.height.toLong() }
+            val mp = if (maxSize != null) (maxSize.width.toLong() * maxSize.height.toLong()) / 1_000_000.0 else 0.0
+            minFocus >= 12f || (mp in 1.5..6.5)
+        }
+
         val result = DiscoveredLenses(
             logicalBackId = logicalBack,
             mainBackId = logicalBack ?: mainBack,
             ultraWideBackId = if (logicalBack == null) ultraWide else null,
             telephotoBackId = if (logicalBack == null) teleEntry?.first else null,
             telephotoZoomRatio = teleZoom,
+            macroBackId = macroBack,
             frontId = frontId,
         )
         Log.d(TAG, "Discovered universal lenses: $result")

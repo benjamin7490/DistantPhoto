@@ -17,6 +17,7 @@ enum class PhotoSubMode {
     NIGHT,
     PORTRAIT,
     STANDARD,
+    MACRO,
     HDR,
     PRO,
     INTERVAL;
@@ -313,7 +314,7 @@ data class RemoteCameraState(
     val photoSubMode: PhotoSubMode = PhotoSubMode.STANDARD,
     val videoSubMode: VideoSubMode = VideoSubMode.STANDARD,
     val lensFacing: LensFacing = LensFacing.BACK,
-    val flashMode: FlashMode = FlashMode.AUTO,
+    val flashMode: FlashMode = FlashMode.OFF,
     val timerSeconds: Int = 0,
     val countdownRemaining: Int = 0,
     val isRecording: Boolean = false,

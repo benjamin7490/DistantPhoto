@@ -37,6 +37,7 @@ import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -105,7 +106,7 @@ data class FocusReticleEvent(
     val timestampMs: Long = System.currentTimeMillis(),
 )
 
-private enum class DiscreteBackLens { MAIN, ULTRA_WIDE, TELEPHOTO }
+private enum class DiscreteBackLens { MAIN, ULTRA_WIDE, TELEPHOTO, MACRO }
 
 class CameraController(
     private val context: Context,
@@ -308,6 +309,7 @@ class CameraController(
         return when (activeBackLens) {
             DiscreteBackLens.ULTRA_WIDE -> discoveredLenses.ultraWideBackId ?: discoveredLenses.mainBackId ?: "0"
             DiscreteBackLens.TELEPHOTO -> discoveredLenses.telephotoBackId ?: discoveredLenses.mainBackId ?: "0"
+            DiscreteBackLens.MACRO -> discoveredLenses.macroBackId ?: discoveredLenses.ultraWideBackId ?: discoveredLenses.mainBackId ?: "0"
             DiscreteBackLens.MAIN -> discoveredLenses.mainBackId ?: "0"
         }
     }
@@ -337,7 +339,7 @@ class CameraController(
         CameraExtensionMode.BOKEH -> ExtensionMode.BOKEH
     }
 
-    @OptIn(ExperimentalCamera2Interop::class)
+    @OptIn(ExperimentalCamera2Interop::class, ExperimentalZeroShutterLag::class)
     fun bindCamera() {
         if (specialVideoRecorder.isRecording) return
         val provider = cameraProvider ?: return
@@ -433,10 +435,13 @@ class CameraController(
                     ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
                 }
 
-                val captureMode = if (cur.highResMode || effectivePhotoSub == PhotoSubMode.NIGHT || effectivePhotoSub == PhotoSubMode.HDR) {
-                    ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
-                } else {
-                    ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                // Use MINIMIZE_LATENCY for instant shutter response in standard/portrait/pro photos!
+                // (Only use slower MAXIMIZE_QUALITY for Night & HDR where multi-frame quality beats speed.)
+                val captureMode = when {
+                    effectivePhotoSub == PhotoSubMode.NIGHT || effectivePhotoSub == PhotoSubMode.HDR ->
+                        ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+                    else ->
+                        ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
                 }
 
                 val captureBuilder = ImageCapture.Builder()
@@ -447,13 +452,22 @@ class CameraController(
 
                 if (activeExt == CameraExtensionMode.NONE) {
                     val ext = Camera2Interop.Extender(captureBuilder)
-                    ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
-                    ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
-                    ext.setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_HIGH_QUALITY)
                     ext.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+                    // Only force heavy HIGH_QUALITY ISP passes in slow modes (Night/HDR);
+                    // forcing them in ZSL/standard mode disables hardware Zero-Shutter-Lag on Qualcomm HALs!
+                    if (captureMode == ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY) {
+                        ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
+                        ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                        ext.setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_HIGH_QUALITY)
+                    } else {
+                        ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_FAST)
+                        ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
+                    }
                     if (effectivePhotoSub == PhotoSubMode.HDR) {
                         ext.setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
                         ext.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_HDR)
+                    } else if (effectivePhotoSub == PhotoSubMode.MACRO) {
+                        ext.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_MACRO)
                     }
                 }
 
@@ -461,7 +475,9 @@ class CameraController(
                 imageCapture = ic
                 videoCapture = null
                 setDeviceOrientation(deviceOrientationDeg)
-                provider.bindToLifecycle(owner, finalSelector, preview, ic)
+                val cam = provider.bindToLifecycle(owner, finalSelector, preview, ic)
+                Log.d(TAG, "Bound PHOTO mode=$captureMode zslSupported=${cam.cameraInfo.isZslSupported}")
+                cam
             } else {
                 val qualitySelector = when (effectiveVideoQuality) {
                     VideoQualityPreset.UHD -> QualitySelector.fromOrderedList(
@@ -701,15 +717,40 @@ class CameraController(
         cancelCountdown()
 
         val wasPro = _state.value.photoSubMode == PhotoSubMode.PRO
+        val wasMacro = _state.value.photoSubMode == PhotoSubMode.MACRO
         val needModeSwitch = _state.value.mode != CaptureMode.PHOTO
         if (!needModeSwitch && _state.value.photoSubMode == subMode) return
 
-        val nextZoom = if (subMode == PhotoSubMode.PORTRAIT && _state.value.lensFacing == LensFacing.BACK && _state.value.zoomRatio < 1.5f) {
-            2.0f
-        } else if (_state.value.photoSubMode == PhotoSubMode.PORTRAIT && subMode != PhotoSubMode.PORTRAIT && _state.value.zoomRatio == 2.0f) {
-            1.0f
-        } else {
-            _state.value.zoomRatio
+        // Super Macro lens priority:
+        // 1) Dedicated physical Macro camera (Xiaomi / Samsung A / OnePlus Nord / Motorola) -> native 1.0x
+        // 2) Close-focus Ultra-Wide lens (Fairphone 6 / Pixel Pro / Galaxy S Ultra) -> cropped 0.85x
+        // 3) Main camera fallback -> 2.0x + CONTROL_AF_MODE_MACRO
+        val hasDedicatedMacro = discoveredLenses.macroBackId != null
+        val hasUwMacro = !hasDedicatedMacro && discoveredLenses.ultraWideBackId != null
+        val macroLensChange = (subMode == PhotoSubMode.MACRO || wasMacro) &&
+            _state.value.lensFacing == LensFacing.BACK && (hasDedicatedMacro || hasUwMacro)
+        if (subMode == PhotoSubMode.MACRO && _state.value.lensFacing == LensFacing.BACK) {
+            activeBackLens = when {
+                hasDedicatedMacro -> DiscreteBackLens.MACRO
+                hasUwMacro -> DiscreteBackLens.ULTRA_WIDE
+                else -> DiscreteBackLens.MAIN
+            }
+        } else if (wasMacro && subMode != PhotoSubMode.MACRO &&
+            (activeBackLens == DiscreteBackLens.MACRO || activeBackLens == DiscreteBackLens.ULTRA_WIDE)
+        ) {
+            activeBackLens = DiscreteBackLens.MAIN
+        }
+
+        val nextZoom = when {
+            subMode == PhotoSubMode.MACRO && _state.value.lensFacing == LensFacing.BACK -> when {
+                hasDedicatedMacro -> 1.0f
+                hasUwMacro -> 0.85f
+                else -> 2.0f
+            }
+            wasMacro && subMode != PhotoSubMode.MACRO -> 1.0f
+            subMode == PhotoSubMode.PORTRAIT && _state.value.lensFacing == LensFacing.BACK && _state.value.zoomRatio < 1.5f -> 2.0f
+            _state.value.photoSubMode == PhotoSubMode.PORTRAIT && subMode != PhotoSubMode.PORTRAIT && _state.value.zoomRatio == 2.0f -> 1.0f
+            else -> _state.value.zoomRatio
         }
 
         if (wasPro && subMode != PhotoSubMode.PRO) clearProControls(camera)
@@ -722,7 +763,9 @@ class CameraController(
             )
         }
 
-        if (needModeSwitch || subMode == PhotoSubMode.HDR || _state.value.photoSubMode == PhotoSubMode.HDR) {
+        if (needModeSwitch || macroLensChange || subMode == PhotoSubMode.MACRO || wasMacro ||
+            subMode == PhotoSubMode.HDR || _state.value.photoSubMode == PhotoSubMode.HDR
+        ) {
             bindCamera()
         } else if (subMode == PhotoSubMode.PRO) {
             applyProControlsToCamera(camera, _state.value)
@@ -959,6 +1002,7 @@ class CameraController(
         val hwRatio = when (activeBackLens) {
             DiscreteBackLens.ULTRA_WIDE -> (clamped / 0.5f).coerceIn(1.0f, 1.7f)
             DiscreteBackLens.TELEPHOTO -> (clamped / discoveredLenses.telephotoZoomRatio).coerceIn(1.0f, 4.0f)
+            DiscreteBackLens.MACRO -> clamped.coerceIn(1.0f, 4.0f)
             DiscreteBackLens.MAIN -> clamped.coerceAtLeast(1.0f)
         }
         camera?.cameraControl?.setZoomRatio(hwRatio)
@@ -1238,13 +1282,15 @@ class CameraController(
             }
 
             // Multi-frame Super-Resolution reconstruction to full unbinned sensor dimensions (e.g., 8192x6144 = 50 MP on Fairphone 6)
+            // If hand motion is detected, capture only 1 instant ZSL frame to avoid motion blur/lag!
             val target = unbinnedSize ?: Size(8192, 6144)
+            val frameGoal = if (lastMotionSpeedRadSec > 0.25f) 1 else 3
             val frames = mutableListOf<Bitmap>()
-            for (i in 1..3) {
+            for (i in 1..frameGoal) {
                 val f = captureInMemoryBitmap()
                 if (f != null) frames.add(f)
-                updateState { it.copy(multiFrameProgress = i * 0.28f) }
-                if (i < 3) delay(80L)
+                updateState { it.copy(multiFrameProgress = (i.toFloat() / frameGoal) * 0.80f) }
+                if (i < frameGoal) delay(60L)
             }
 
             val savedUri = withContext(Dispatchers.Default) {
@@ -1396,16 +1442,20 @@ class CameraController(
         }
     }
 
-    private suspend fun captureInMemoryBitmap(): Bitmap? = suspendCancellableCoroutine { cont ->
+    private suspend fun captureInMemoryBitmap(onSensorCaptured: (() -> Unit)? = null): Bitmap? = suspendCancellableCoroutine { cont ->
         val ic = imageCapture
         if (ic == null) {
             cont.resume(null)
             return@suspendCancellableCoroutine
         }
+        val tStart = System.currentTimeMillis()
         ic.takePicture(
             mainExecutor,
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
+                    val sensorMs = System.currentTimeMillis() - tStart
+                    Log.d(TAG, "Sensor captured in ${sensorMs}ms")
+                    onSensorCaptured?.invoke()
                     scope.launch(Dispatchers.Default) {
                         val bmp = try {
                             val buf = image.planes[0].buffer
@@ -1468,40 +1518,31 @@ class CameraController(
             val cur = _state.value
             val useFrontScreenFlash = cur.lensFacing == LensFacing.FRONT &&
                 (cur.flashMode == FlashMode.ON || cur.flashMode == FlashMode.AUTO)
-            // Anti-blur Top Shot: if hand motion is detected (> 0.25 rad/s) in high-quality mode,
-            // capture a rapid 3-frame micro-burst and pick the sharpest (least blurred) instant!
-            val useAntiBlurBurst = cur.highResMode && !useFrontScreenFlash &&
-                cur.photoSubMode != PhotoSubMode.PRO && lastMotionSpeedRadSec > 0.25f
 
             updateState { it.copy(isCapturingPhoto = true) }
             if (useFrontScreenFlash) {
                 _frontScreenFlashActive.value = true
-                delay(260L)
+                delay(240L)
             }
-            _shutterFlashTick.value = System.currentTimeMillis()
-            playSound(MediaActionSound.SHUTTER_CLICK)
 
-            val capturedFrames = mutableListOf<Bitmap>()
-            if (useAntiBlurBurst) {
-                for (i in 1..3) {
-                    captureInMemoryBitmap()?.let { capturedFrames.add(it) }
-                    if (i < 3) delay(50L)
+            // Capture immediately at tap instant; trigger shutter feedback & unlock the exact millisecond sensor finishes!
+            val raw = captureInMemoryBitmap(
+                onSensorCaptured = {
+                    if (useFrontScreenFlash) _frontScreenFlashActive.value = false
+                    _shutterFlashTick.value = System.currentTimeMillis()
+                    playSound(MediaActionSound.SHUTTER_CLICK)
+                    updateState { it.copy(isCapturingPhoto = false) }
                 }
-            } else {
-                captureInMemoryBitmap()?.let { capturedFrames.add(it) }
-            }
-
+            )
             if (useFrontScreenFlash) _frontScreenFlashActive.value = false
-            // Unlock shutter immediately after sensor capture so user can shoot again without waiting!
             updateState { it.copy(isCapturingPhoto = false) }
-            if (capturedFrames.isEmpty()) return@launch
+            if (raw == null) return@launch
 
-            // Show thumbnail immediately while anti-blur selection + Skia AI Auto-Enhance finish in background
-            dispatchBitmapThumbnail(capturedFrames.first())
+            // Show thumbnail immediately while Skia AI Auto-Enhance & JPEG save finish in background
+            dispatchBitmapThumbnail(raw)
 
             scope.launch(Dispatchers.Default) {
                 val savedUri = try {
-                    val raw = ImageProcessing.pickSharpestFrame(capturedFrames)
                     val cropped = ImageProcessing.applyAspectRatioCrop(raw, cur.photoAspectRatio)
                     if (cropped !== raw) raw.recycle()
                     val aiTuned = if (cur.aiEnhanceEnabled && cur.photoSubMode != PhotoSubMode.PRO) {
@@ -1520,7 +1561,7 @@ class CameraController(
                     uri
                 } catch (e: Throwable) {
                     Log.e(TAG, "Processed photo save failed: ${e.message}", e)
-                    capturedFrames.forEach { if (!it.isRecycled) it.recycle() }
+                    if (!raw.isRecycled) raw.recycle()
                     null
                 }
 

@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.HdrOn
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -1438,6 +1439,7 @@ private fun watchPhotoSubLabel(sub: PhotoSubMode): String = when (sub) {
     PhotoSubMode.NIGHT -> stringResource(SharedR.string.submode_night)
     PhotoSubMode.PORTRAIT -> stringResource(SharedR.string.submode_portrait)
     PhotoSubMode.STANDARD -> stringResource(SharedR.string.submode_standard_photo)
+    PhotoSubMode.MACRO -> stringResource(SharedR.string.submode_macro)
     PhotoSubMode.HDR -> stringResource(SharedR.string.submode_hdr)
     PhotoSubMode.PRO -> stringResource(SharedR.string.submode_pro)
     PhotoSubMode.INTERVAL -> stringResource(SharedR.string.submode_interval)
@@ -1542,6 +1544,7 @@ private fun WatchModePickerOverlay(
                                 PhotoSubMode.NIGHT -> Icons.Rounded.NightlightRound
                                 PhotoSubMode.PORTRAIT -> Icons.Rounded.Person
                                 PhotoSubMode.STANDARD -> Icons.Rounded.CameraAlt
+                                PhotoSubMode.MACRO -> Icons.Rounded.LocalFlorist
                                 PhotoSubMode.HDR -> Icons.Rounded.HdrOn
                                 PhotoSubMode.PRO -> Icons.Rounded.Tune
                                 PhotoSubMode.INTERVAL -> Icons.Rounded.BurstMode

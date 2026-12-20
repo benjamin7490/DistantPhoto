@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.HdrOn
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -2300,6 +2301,9 @@ private fun PixelShutterButton(
                     state.mode == CaptureMode.PHOTO && state.photoSubMode == PhotoSubMode.NIGHT -> {
                         Icon(Icons.Rounded.NightlightRound, contentDescription = null, tint = PureBlack, modifier = Modifier.size(24.dp).rotate(iconRotation))
                     }
+                    state.mode == CaptureMode.PHOTO && state.photoSubMode == PhotoSubMode.MACRO -> {
+                        Icon(Icons.Rounded.LocalFlorist, contentDescription = null, tint = PureBlack, modifier = Modifier.size(24.dp).rotate(iconRotation))
+                    }
                     state.mode == CaptureMode.PHOTO && state.photoSubMode == PhotoSubMode.HDR -> {
                         Icon(Icons.Rounded.HdrOn, contentDescription = null, tint = PureBlack, modifier = Modifier.size(26.dp).rotate(iconRotation))
                     }
@@ -2532,6 +2536,7 @@ private fun photoSubModeLabel(sub: PhotoSubMode): String = when (sub) {
     PhotoSubMode.NIGHT -> stringResource(SharedR.string.submode_night)
     PhotoSubMode.PORTRAIT -> stringResource(SharedR.string.submode_portrait)
     PhotoSubMode.STANDARD -> stringResource(SharedR.string.submode_standard_photo)
+    PhotoSubMode.MACRO -> stringResource(SharedR.string.submode_macro)
     PhotoSubMode.HDR -> stringResource(SharedR.string.submode_hdr)
     PhotoSubMode.PRO -> stringResource(SharedR.string.submode_pro)
     PhotoSubMode.INTERVAL -> stringResource(SharedR.string.submode_interval)

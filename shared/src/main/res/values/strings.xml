@@ -8,6 +8,7 @@
     <string name="submode_night">Night</string>
     <string name="submode_portrait">Portrait</string>
     <string name="submode_standard_photo">Photo</string>
+    <string name="submode_macro">Macro</string>
     <string name="submode_hdr">HDR+</string>
     <string name="submode_pro">Pro</string>
     <string name="submode_interval">Burst</string>

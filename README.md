@@ -54,7 +54,8 @@
   - **Night & Super Night**:
     - **Night (Handheld)**: 5-frame aligned exposure bracket (4 bright frames + 1 highlight recovery frame) with sharpest-anchor selection, anti-ghosting fusion, deep-black filmic tone mapping, and noise-gated sharpening.
     - **Super Night (Tripod / Steady)**: 8-frame high-exposure stacking with highlight protection for crisp, low-noise night scenes when held completely still.
-  - **HDR+**: 3-exposure bracketed HDR fusion (`-EV`, `0 EV`, `+EV`).
+  - **HDR+**: 3-exposure bracketed HDR fusion (`-EV`, `0 EV`, `+EV`) with alignment & anti-ghosting.
+  - **Super Macro**: Automatically uses a dedicated physical **Macro lens** when present (e.g. 2 MP / 5 MP sensors), or falls back to the close-focus **Ultra-Wide lens** (like Fairphone 6 / Pixel Pro) with `CONTROL_AF_MODE_MACRO` and tight framing.
   - **Portrait**: Flattering telephoto framing and soft tonal finish.
   - **Pro (Manual)**: Live Camera2 manual **ISO**, **Shutter Speed**, **White Balance**, **Auto/Manual Focus (`AF`/`MF`)**, and **12-bit RAW (`.dng`) + JPEG** capture via `DngCreator`.
   - **Burst / Intervalometer**: Automated hands-free series (`3`, `5`, `10`, or `∞` photos every `1s–10s`).

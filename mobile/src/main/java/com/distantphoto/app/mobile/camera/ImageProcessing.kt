@@ -59,9 +59,9 @@ object ImageProcessing {
     }
 
     /**
-     * Mertens-inspired 3-exposure HDR+ fusion:
-     * combines under-exposed (crisp highlights), normal (midtones), and over-exposed (clean shadows)
-     * into a high-dynamic-range frame with natural local contrast.
+     * Mertens-inspired 3-exposure HDR+ fusion with automatic translational alignment & strict anti-ghosting:
+     * aligns under/over frames onto normal; if the phone moved too much between frames, skips the moved
+     * frame rather than creating double-exposure ghosts!
      */
     fun fuseHdrBracket(under: Bitmap, normal: Bitmap, over: Bitmap): Bitmap {
         val w = normal.width
@@ -70,57 +70,85 @@ object ImageProcessing {
             return normal
         }
 
-        // Precompute well-exposedness Gaussian LUT for luma 0..255 centered around 128
         val expLut = FloatArray(256) { v ->
             val d = (v / 255f) - 0.5f
             kotlin.math.exp(-(d * d) / (2f * 0.22f * 0.22f)) + 0.04f
         }
 
         val total = w * h
-        val pU = IntArray(total)
         val pN = IntArray(total)
-        val pO = IntArray(total)
-        val out = IntArray(total)
-
-        under.getPixels(pU, 0, w, 0, 0, w, h)
         normal.getPixels(pN, 0, w, 0, 0, w, h)
+
+        val scale = 16
+        val sw = (w / scale).coerceAtLeast(32)
+        val sh = (h / scale).coerceAtLeast(32)
+        val normThumb = extractLumaThumb(pN, w, h, sw, sh, scale)
+
+        val pU = IntArray(total)
+        under.getPixels(pU, 0, w, 0, 0, w, h)
+        val uAlign = findBestShiftWithError(normThumb, extractLumaThumb(pU, w, h, sw, sh, scale), sw, sh, maxShift = 6)
+        val useU = uAlign.meanError < 38f
+        val uDx = uAlign.dx * scale
+        val uDy = uAlign.dy * scale
+
+        val pO = IntArray(total)
         over.getPixels(pO, 0, w, 0, 0, w, h)
+        val oAlign = findBestShiftWithError(normThumb, extractLumaThumb(pO, w, h, sw, sh, scale), sw, sh, maxShift = 6)
+        val useO = oAlign.meanError < 38f
+        val oDx = oAlign.dx * scale
+        val oDy = oAlign.dy * scale
 
-        for (i in 0 until total) {
-            val cU = pU[i]
-            val cN = pN[i]
-            val cO = pO[i]
+        if (!useU && !useO) return normal
 
-            val rU = (cU shr 16) and 0xFF
-            val gU = (cU shr 8) and 0xFF
-            val bU = cU and 0xFF
-            val lumU = (rU * 77 + gU * 150 + bU * 29) shr 8
+        val out = IntArray(total)
+        for (y in 0 until h) {
+            val rowN = y * w
+            val rowU = (y + uDy).coerceIn(0, h - 1) * w
+            val rowO = (y + oDy).coerceIn(0, h - 1) * w
+            for (x in 0 until w) {
+                val i = rowN + x
+                val cN = pN[i]
+                val rN = (cN shr 16) and 0xFF
+                val gN = (cN shr 8) and 0xFF
+                val bN = cN and 0xFF
+                val lumN = (rN * 77 + gN * 150 + bN * 29) shr 8
 
-            val rN = (cN shr 16) and 0xFF
-            val gN = (cN shr 8) and 0xFF
-            val bN = cN and 0xFF
-            val lumN = (rN * 77 + gN * 150 + bN * 29) shr 8
+                val wN = expLut[lumN] * 1.45f
+                var rAcc = rN * wN
+                var gAcc = gN * wN
+                var bAcc = bN * wN
+                var sumW = wN
 
-            val rO = (cO shr 16) and 0xFF
-            val gO = (cO shr 8) and 0xFF
-            val bO = cO and 0xFF
-            val lumO = (rO * 77 + gO * 150 + bO * 29) shr 8
+                if (useU) {
+                    val cU = pU[rowU + (x + uDx).coerceIn(0, w - 1)]
+                    val rU = (cU shr 16) and 0xFF
+                    val gU = (cU shr 8) and 0xFF
+                    val bU = cU and 0xFF
+                    val lumU = (rU * 77 + gU * 150 + bU * 29) shr 8
+                    // Strict anti-ghosting: under-exposed pixel must be darker or similar, not a different object!
+                    if (lumU <= lumN + 24 && (lumN - lumU) < 115) {
+                        val wU = expLut[lumU] * if (lumN > 205) 1.85f else 0.70f
+                        rAcc += rU * wU; gAcc += gU * wU; bAcc += bU * wU; sumW += wU
+                    }
+                }
 
-            // Weight heavily toward well-exposed midtones; recover clipped sky from under & shadows from over
-            var wU = expLut[lumU] * if (lumN > 205) 1.8f else 0.75f
-            val wN = expLut[lumN] * 1.35f
-            var wO = expLut[lumO] * if (lumN < 65) 1.75f else 0.75f
+                if (useO) {
+                    val cO = pO[rowO + (x + oDx).coerceIn(0, w - 1)]
+                    val rO = (cO shr 16) and 0xFF
+                    val gO = (cO shr 8) and 0xFF
+                    val bO = cO and 0xFF
+                    val lumO = (rO * 77 + gO * 150 + bO * 29) shr 8
+                    if (lumO >= lumN - 24 && (lumO - lumN) < 115) {
+                        val wO = expLut[lumO] * if (lumN < 65) 1.75f else 0.70f
+                        rAcc += rO * wO; gAcc += gO * wO; bAcc += bO * wO; sumW += wO
+                    }
+                }
 
-            // Suppress ghosting if pixel shifted dramatically between shots
-            if (abs(lumU - lumN) > 120) wU *= 0.2f
-            if (abs(lumO - lumN) > 120) wO *= 0.2f
-
-            val sumW = wU + wN + wO
-            val r = ((rU * wU + rN * wN + rO * wO) / sumW).roundToInt().coerceIn(0, 255)
-            val g = ((gU * wU + gN * wN + gO * wO) / sumW).roundToInt().coerceIn(0, 255)
-            val b = ((bU * wU + bN * wN + bO * wO) / sumW).roundToInt().coerceIn(0, 255)
-
-            out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                val r = (rAcc / sumW).roundToInt().coerceIn(0, 255)
+                val g = (gAcc / sumW).roundToInt().coerceIn(0, 255)
+                val b = (bAcc / sumW).roundToInt().coerceIn(0, 255)
+                out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
         }
 
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -167,15 +195,18 @@ object ImageProcessing {
         } else null
 
         val tmpPx = IntArray(total)
-        val ghostTight = if (isSuperNight) 68 else 46
-        val ghostSoft = if (isSuperNight) 130 else 96
+        val ghostTight = if (isSuperNight) 44 else 32
+        val ghostSoft = if (isSuperNight) 82 else 60
+        val maxAlignError = if (isSuperNight) 22f else 18f
 
         for (f in 1 until valid.size) {
             valid[f].getPixels(tmpPx, 0, w, 0, 0, w, h)
             val (dx, dy) = if (anchorThumb != null) {
                 val thumb = extractLumaThumb(tmpPx, w, h, sw, sh, scale)
-                val (sdx, sdy) = findBestShift(anchorThumb, thumb, sw, sh, maxShift = if (isSuperNight) 2 else 3)
-                refineShift(anchorPx, tmpPx, w, h, sdx * scale, sdy * scale, radius = 4)
+                val align = findBestShiftWithError(anchorThumb, thumb, sw, sh, maxShift = if (isSuperNight) 4 else 6)
+                // If camera rotated/shook too much to align cleanly, skip this frame completely (zero ghosts!)
+                if (align.meanError > maxAlignError) continue
+                refineShift(anchorPx, tmpPx, w, h, align.dx * scale, align.dy * scale, radius = 4)
             } else 0 to 0
 
             for (y in 0 until h) {
@@ -451,7 +482,9 @@ object ImageProcessing {
         return out
     }
 
-    private fun findBestShift(ref: ByteArray, mov: ByteArray, sw: Int, sh: Int, maxShift: Int): Pair<Int, Int> {
+    private data class ShiftResult(val dx: Int, val dy: Int, val meanError: Float)
+
+    private fun findBestShiftWithError(ref: ByteArray, mov: ByteArray, sw: Int, sh: Int, maxShift: Int): ShiftResult {
         var bestDx = 0
         var bestDy = 0
         var bestSad = Long.MAX_VALUE
@@ -459,10 +492,12 @@ object ImageProcessing {
         val x1 = (sw * 0.8f).toInt().coerceAtMost(sw - maxShift - 1)
         val y0 = (sh * 0.2f).toInt().coerceAtLeast(maxShift)
         val y1 = (sh * 0.8f).toInt().coerceAtMost(sh - maxShift - 1)
+        var samples = 0
 
         for (dy in -maxShift..maxShift) {
             for (dx in -maxShift..maxShift) {
                 var sad = 0L
+                var cnt = 0
                 var y = y0
                 while (y < y1) {
                     val rRow = y * sw
@@ -472,6 +507,7 @@ object ImageProcessing {
                         val a = ref[rRow + x].toInt() and 0xFF
                         val b = mov[mRow + x + dx].toInt() and 0xFF
                         sad += abs(a - b)
+                        cnt++
                         x += 2
                     }
                     y += 2
@@ -480,10 +516,17 @@ object ImageProcessing {
                     bestSad = sad
                     bestDx = dx
                     bestDy = dy
+                    samples = cnt
                 }
             }
         }
-        return bestDx to bestDy
+        val meanErr = if (samples > 0) bestSad.toFloat() / samples else 999f
+        return ShiftResult(bestDx, bestDy, meanErr)
+    }
+
+    private fun findBestShift(ref: ByteArray, mov: ByteArray, sw: Int, sh: Int, maxShift: Int): Pair<Int, Int> {
+        val res = findBestShiftWithError(ref, mov, sw, sh, maxShift)
+        return res.dx to res.dy
     }
 
     private fun refineShift(
@@ -688,9 +731,10 @@ object ImageProcessing {
 
     /**
      * Memory-safe Strip-Based Multi-Frame Super-Resolution (e.g. 50 MP / 8192x6144):
-     * Processes in 256-row horizontal strips (uses ~12 MB instead of ~250 MB Java heap!),
-     * applies optional AI Auto-Enhance BEFORE upscaling (saving another 200 MB!),
-     * then upscales cleanly to the full sensor resolution.
+     * 1) Picks the sharpest frame as anchor.
+     * 2) Aligns other frames via coarse luma search and STRICTLY REJECTS any frame with camera motion
+     *    (meanError > 10.5) so moving shots NEVER produce double-exposure ghosts!
+     * 3) Merges aligned static frames in 256-row strips (~12 MB heap), applies AI Auto-Enhance before upscaling.
      */
     fun buildSuperResUltraHighRes(
         frames: List<Bitmap>,
@@ -698,12 +742,47 @@ object ImageProcessing {
         targetH: Int,
         applyAiEnhance: Boolean = false,
     ): Bitmap {
-        val anchor = frames.first()
+        // Pick the sharpest frame as anchor!
+        val bestIdx = if (frames.size > 1) {
+            frames.indices.maxByOrNull { computeSharpnessScore(frames[it]) } ?: 0
+        } else 0
+        val anchor = frames[bestIdx]
         val w = anchor.width
         val h = anchor.height
-        val valid = frames.filter { it.width == w && it.height == h }
+        val others = frames.filterIndexed { i, bmp -> i != bestIdx && bmp.width == w && bmp.height == h }
 
-        val mergedBase = if (valid.size > 1) {
+        // Check alignment on fast 128px proxy; reject any frame that moved or rotated!
+        val alignedFrames = mutableListOf<Triple<Bitmap, Int, Int>>()
+        if (others.isNotEmpty()) {
+            val pw = 128
+            val ph = (128f * h / w).roundToInt().coerceIn(32, 192)
+            val scaleX = w.toFloat() / pw
+            val scaleY = h.toFloat() / ph
+
+            fun lumaProxy(bmp: Bitmap): ByteArray {
+                val p = Bitmap.createScaledBitmap(bmp, pw, ph, false)
+                val px = IntArray(pw * ph)
+                p.getPixels(px, 0, pw, 0, 0, pw, ph)
+                if (p !== bmp) p.recycle()
+                return ByteArray(pw * ph) { i ->
+                    val c = px[i]
+                    ((((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8).toByte()
+                }
+            }
+
+            val anchorProxy = lumaProxy(anchor)
+            for (cand in others) {
+                val res = findBestShiftWithError(anchorProxy, lumaProxy(cand), pw, ph, maxShift = 6)
+                // Strict threshold: only merge if frame aligned cleanly with zero shake/rotation!
+                if (res.meanError <= 10.5f) {
+                    val dx = (res.dx * scaleX).roundToInt()
+                    val dy = (res.dy * scaleY).roundToInt()
+                    alignedFrames.add(Triple(cand, dx, dy))
+                }
+            }
+        }
+
+        val mergedBase = if (alignedFrames.isNotEmpty()) {
             val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val stripH = 256
             val aStrip = IntArray(w * stripH)
@@ -725,20 +804,27 @@ object ImageProcessing {
                     bAcc[i] = c and 0xFF
                     wAcc[i] = 1
                 }
-                for (f in 1 until valid.size) {
-                    valid[f].getPixels(tmpStrip, 0, w, 0, y, w, rows)
-                    for (i in 0 until count) {
-                        val c = tmpStrip[i]
-                        val r = (c shr 16) and 0xFF
-                        val g = (c shr 8) and 0xFF
-                        val b = c and 0xFF
-                        val a = aStrip[i]
-                        val diff = abs(r - ((a shr 16) and 0xFF)) + abs(g - ((a shr 8) and 0xFF)) + abs(b - (a and 0xFF))
-                        if (diff < 50) {
-                            rAcc[i] += r
-                            gAcc[i] += g
-                            bAcc[i] += b
-                            wAcc[i] += 1
+                for ((cand, dx, dy) in alignedFrames) {
+                    val srcY = (y + dy).coerceIn(0, h - rows)
+                    cand.getPixels(tmpStrip, 0, w, 0, srcY, w, rows)
+                    for (row in 0 until rows) {
+                        val rowOff = row * w
+                        for (x in 0 until w) {
+                            val idxA = rowOff + x
+                            val sx = (x + dx).coerceIn(0, w - 1)
+                            val c = tmpStrip[rowOff + sx]
+                            val r = (c shr 16) and 0xFF
+                            val g = (c shr 8) and 0xFF
+                            val b = c and 0xFF
+                            val a = aStrip[idxA]
+                            val diff = abs(r - ((a shr 16) and 0xFF)) + abs(g - ((a shr 8) and 0xFF)) + abs(b - (a and 0xFF))
+                            // Tight anti-ghosting threshold (26 instead of 50)
+                            if (diff < 26) {
+                                rAcc[idxA] += r
+                                gAcc[idxA] += g
+                                bAcc[idxA] += b
+                                wAcc[idxA] += 1
+                            }
                         }
                     }
                 }
