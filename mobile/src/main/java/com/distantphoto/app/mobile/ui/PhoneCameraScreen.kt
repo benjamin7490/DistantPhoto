@@ -52,6 +52,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BurstMode
@@ -84,8 +86,6 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -266,7 +266,6 @@ fun PhoneCameraScreen(
         label = "flipSpin",
     )
 
-    val tiltDegrees = rememberHorizonTiltDegrees(enabled = showLevel && !state.stealthDimScreen)
     val caps = state.capabilities
 
     LaunchedEffect(state.photoSubMode, state.mode) {
@@ -311,170 +310,17 @@ fun PhoneCameraScreen(
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 1. Minimalist Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                when {
-                    state.isRecording -> {
-                        val recPrefix = when (state.videoSubMode) {
-                            VideoSubMode.SLOW_MOTION -> "${state.slowMoSpeed.factorLabel} · "
-                            VideoSubMode.TIMELAPSE -> "${state.timelapseSpeed.label} · "
-                            VideoSubMode.STANDARD -> ""
-                        }
-                        Surface(
-                            color = if (state.isVideoPaused) PixelAmber else PixelRed,
-                            shape = CircleShape,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(if (state.isVideoPaused) PureBlack else Color.White)
-                                )
-                                Text(
-                                    text = "$recPrefix${formatDuration(state.recordingDurationSec)}",
-                                    color = if (state.isVideoPaused) PureBlack else Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                )
-                            }
-                        }
-                    }
-                    state.isBurstHolding -> {
-                        Surface(color = PixelAmber, shape = CircleShape) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Rounded.BurstMode, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = "${stringResource(SharedR.string.burst_label)} ×${state.burstHoldCount}",
-                                    color = PureBlack,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        }
-                    }
-                    state.isIntervalRunning -> {
-                        val totalStr = if (state.intervalTotalCount > 0) "/${state.intervalTotalCount}" else ""
-                        Surface(color = PixelAmber.copy(alpha = 0.22f), shape = CircleShape) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Rounded.BurstMode, contentDescription = null, tint = PixelAmber, modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = "${stringResource(SharedR.string.burst_label)} ${state.intervalCapturedCount}$totalStr",
-                                    color = PixelAmber,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        }
-                    }
-                    else -> {
-                        MinimalWatchChip(
-                            watchStatus = watchStatus,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (caps.hasFlash) {
-                        MinimalTopButton(
-                            onClick = {
-                                activePopup = if (activePopup == ActiveQuickPopup.FLASH) ActiveQuickPopup.NONE else ActiveQuickPopup.FLASH
-                            },
-                            highlighted = state.flashMode != FlashMode.OFF || activePopup == ActiveQuickPopup.FLASH,
-                            iconRotation = iconRotation,
-                        ) {
-                            val icon = when (state.flashMode) {
-                                FlashMode.OFF -> Icons.Rounded.FlashOff
-                                FlashMode.AUTO -> Icons.Rounded.FlashAuto
-                                FlashMode.ON -> Icons.Rounded.FlashOn
-                                FlashMode.TORCH -> Icons.Rounded.FlashlightOn
-                            }
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = stringResource(SharedR.string.settings_flash),
-                                tint = if (state.flashMode == FlashMode.OFF) Color.White.copy(alpha = 0.72f) else PixelAmber,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-
-                    MinimalTopButton(
-                        onClick = {
-                            activePopup = if (activePopup == ActiveQuickPopup.TIMER) ActiveQuickPopup.NONE else ActiveQuickPopup.TIMER
-                        },
-                        highlighted = state.timerSeconds > 0 || activePopup == ActiveQuickPopup.TIMER,
-                        iconRotation = iconRotation,
-                    ) {
-                        if (state.timerSeconds > 0) {
-                            Text(
-                                text = "${state.timerSeconds}s",
-                                color = PixelAmber,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = stringResource(SharedR.string.settings_timer),
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-
-                    MinimalTopButton(
-                        onClick = {
-                            activePopup = if (activePopup == ActiveQuickPopup.GRID) ActiveQuickPopup.NONE else ActiveQuickPopup.GRID
-                        },
-                        highlighted = state.gridMode != GridOverlayMode.OFF || activePopup == ActiveQuickPopup.GRID,
-                        iconRotation = iconRotation,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GridOn,
-                            contentDescription = stringResource(SharedR.string.settings_grid),
-                            tint = if (state.gridMode != GridOverlayMode.OFF) PixelAccent else Color.White.copy(alpha = 0.65f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    MinimalTopButton(
-                        onClick = { onSetStealthDim(true) },
-                        highlighted = false,
-                        iconRotation = iconRotation,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bedtime,
-                            contentDescription = stringResource(SharedR.string.stealth_title),
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
+            // 1. Minimalist Top Bar (extracted so PhoneCameraScreen stays well below ART JIT limit!)
+            CameraTopBar(
+                state = state,
+                watchStatus = watchStatus,
+                activePopup = activePopup,
+                iconRotation = iconRotation,
+                onTogglePopup = { popup ->
+                    activePopup = if (activePopup == popup) ActiveQuickPopup.NONE else popup
+                },
+                onSetStealthDim = onSetStealthDim,
+            )
 
             // 2. Rounded Pixel Viewfinder (Tap = Focus, Double-Tap = Flip Cam, Long-Press = AE/AF Lock, Pinch = Zoom!)
             Box(
@@ -557,9 +403,9 @@ fun PhoneCameraScreen(
                     // Framing Grid Overlay (Off / 3x3 / 4x4 / Golden Ratio)
                     FramingGridOverlay(mode = state.gridMode)
 
-                    // Horizon Level (automatically aligns to true horizon in portrait AND landscape!)
-                    if (showLevel && !state.isRecording) {
-                        HorizonLevelOverlay(tiltDegrees = tiltDegrees, uiRotationDegrees = iconRotation)
+                    // Isolated Horizon Level (owns its own sensor state -> zero root recompositions!)
+                    if (showLevel && !state.isRecording && !state.stealthDimScreen) {
+                        HorizonLevelSection(uiRotationDegrees = iconRotation)
                     }
 
                     // Landscape-oriented floating status badge on the true top edge when holding phone horizontally!
@@ -722,144 +568,20 @@ fun PhoneCameraScreen(
                         }
                     }
 
-                    // Top inline pop-up menus (Flash / Timer / Grid — direct 1-tap selection!)
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = activePopup in listOf(ActiveQuickPopup.FLASH, ActiveQuickPopup.TIMER, ActiveQuickPopup.GRID),
-                        enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.94f),
-                        exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp, start = 12.dp, end = 12.dp),
-                    ) {
-                        when (activePopup) {
-                            ActiveQuickPopup.FLASH -> {
-                                val flashOptions = if (state.mode == CaptureMode.VIDEO) {
-                                    listOf(
-                                        FlashMode.OFF to stringResource(SharedR.string.off),
-                                        FlashMode.TORCH to stringResource(SharedR.string.torch),
-                                    )
-                                } else {
-                                    listOf(
-                                        FlashMode.OFF to stringResource(SharedR.string.off),
-                                        FlashMode.AUTO to stringResource(SharedR.string.auto),
-                                        FlashMode.ON to stringResource(SharedR.string.on),
-                                        FlashMode.TORCH to stringResource(SharedR.string.torch),
-                                    )
-                                }
-                                InlineQuickMenuStrip(
-                                    options = flashOptions,
-                                    selected = state.flashMode,
-                                    onSelect = { onSetFlash(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            ActiveQuickPopup.TIMER -> {
-                                InlineQuickMenuStrip(
-                                    options = listOf(0 to stringResource(SharedR.string.off), 3 to "3 s", 5 to "5 s", 10 to "10 s"),
-                                    selected = state.timerSeconds,
-                                    onSelect = { onSetTimer(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            ActiveQuickPopup.GRID -> {
-                                InlineQuickMenuStrip(
-                                    options = listOf(
-                                        GridOverlayMode.OFF to stringResource(SharedR.string.grid_off),
-                                        GridOverlayMode.THIRDS to stringResource(SharedR.string.grid_thirds),
-                                        GridOverlayMode.SQUARE_4X4 to stringResource(SharedR.string.grid_4x4),
-                                        GridOverlayMode.GOLDEN to stringResource(SharedR.string.grid_golden),
-                                    ),
-                                    selected = state.gridMode,
-                                    onSelect = { onSetGridMode(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            else -> Unit
-                        }
-                    }
-
-                    // Super Night tripod hint pill when Night + Super Night active
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = state.mode == CaptureMode.PHOTO && state.photoSubMode == PhotoSubMode.NIGHT && state.superNightMode && activePopup == ActiveQuickPopup.NONE,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = if (state.aeAfLocked) 42.dp else 10.dp),
-                    ) {
-                        Surface(color = PixelGlass, shape = CircleShape) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Rounded.NightlightRound, contentDescription = null, tint = PixelAmber, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = stringResource(SharedR.string.super_night_tripod_hint),
-                                    color = PixelAmber,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
-                    }
-
-                    // Bottom inline pop-up menus (Photo MP / Aspect Ratio / Video Resolution / FPS / Stabilization)
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = activePopup in listOf(
-                            ActiveQuickPopup.RESOLUTION,
-                            ActiveQuickPopup.ASPECT_RATIO,
-                            ActiveQuickPopup.VIDEO_RES,
-                            ActiveQuickPopup.VIDEO_FPS,
-                            ActiveQuickPopup.VIDEO_STAB,
-                        ),
-                        enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.94f),
-                        exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 64.dp, start = 12.dp, end = 12.dp),
-                    ) {
-                        when (activePopup) {
-                            ActiveQuickPopup.RESOLUTION -> {
-                                InlineQuickMenuStrip(
-                                    options = caps.photoResolutions.map { it.id to it.mpLabel },
-                                    selected = state.selectedResolutionId,
-                                    onSelect = { onSetPhotoResolution(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            ActiveQuickPopup.ASPECT_RATIO -> {
-                                InlineQuickMenuStrip(
-                                    options = PhotoAspectRatio.entries.map { it to it.label },
-                                    selected = state.photoAspectRatio,
-                                    onSelect = { onSetAspectRatio(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            ActiveQuickPopup.VIDEO_RES -> {
-                                InlineQuickMenuStrip(
-                                    options = caps.supportedVideoQualities.map { it to it.label },
-                                    selected = state.videoQuality,
-                                    onSelect = { onSetVideoQuality(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            ActiveQuickPopup.VIDEO_FPS -> {
-                                InlineQuickMenuStrip(
-                                    options = caps.supportedVideoFps.map { it to it.label },
-                                    selected = state.videoFps,
-                                    onSelect = { onSetVideoFps(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            ActiveQuickPopup.VIDEO_STAB -> {
-                                val stabOpts = buildList {
-                                    add(VideoStabilizationMode.OFF to stringResource(SharedR.string.stab_label_off))
-                                    if (caps.supportsVideoStab) add(VideoStabilizationMode.STANDARD to stringResource(SharedR.string.stab_label_standard))
-                                    if (caps.supportsPreviewStab) add(VideoStabilizationMode.ULTRA to stringResource(SharedR.string.stab_label_ultra))
-                                }
-                                InlineQuickMenuStrip(
-                                    options = stabOpts,
-                                    selected = state.videoStabilization,
-                                    onSelect = { onSetVideoStabilization(it); activePopup = ActiveQuickPopup.NONE },
-                                )
-                            }
-                            else -> Unit
-                        }
-                    }
+                    // Inline Pop-up Menus (extracted into lightweight composable for instant 120Hz opening!)
+                    CameraQuickPopupOverlays(
+                        activePopup = activePopup,
+                        state = state,
+                        onSetFlash = onSetFlash,
+                        onSetTimer = onSetTimer,
+                        onSetGridMode = onSetGridMode,
+                        onSetPhotoResolution = onSetPhotoResolution,
+                        onSetAspectRatio = onSetAspectRatio,
+                        onSetVideoQuality = onSetVideoQuality,
+                        onSetVideoFps = onSetVideoFps,
+                        onSetVideoStabilization = onSetVideoStabilization,
+                        onDismiss = { activePopup = ActiveQuickPopup.NONE },
+                    )
 
                     // Pro Manual Dial Tray (ISO / Shutter / WB / MF)
                     if (state.mode == CaptureMode.PHOTO && state.photoSubMode == PhotoSubMode.PRO && activeProDial != ActiveProDial.NONE) {
@@ -1269,115 +991,465 @@ fun PhoneCameraScreen(
         }
     }
 
-    // Clean, Categorized Advanced Settings Sheet (quick controls already live directly on the main screen!)
+    // Clean, Categorized Advanced Settings Sheet (extracted composable -> instant smooth opening!)
     if (showQuickSettings) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showQuickSettings = false },
-            sheetState = sheetState,
-            containerColor = PixelSurface,
-            contentColor = Color.White,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    text = stringResource(SharedR.string.settings_title),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                )
+        CameraSettingsSheet(
+            state = state,
+            showLevel = showLevel,
+            onShowLevelChange = { showLevel = it },
+            onSetAiEnhance = onSetAiEnhance,
+            onSetHighResMode = onSetHighResMode,
+            onSetRawDng = onSetRawDng,
+            onSetMirrorSelfie = onSetMirrorSelfie,
+            onSetPreviewQuality = onSetPreviewQuality,
+            onSetRecordAudio = onSetRecordAudio,
+            onSetShutterSound = onSetShutterSound,
+            onDismiss = { showQuickSettings = false },
+        )
+    }
+}
 
-                // Section 1: Capture & Processing
-                SettingsSectionHeader(stringResource(SharedR.string.settings_section_capture))
-
-                SettingToggleRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = stringResource(SharedR.string.settings_ai_enhance),
-                    subtitle = stringResource(SharedR.string.settings_ai_enhance_sub),
-                    checked = state.aiEnhanceEnabled,
-                    onCheckedChange = onSetAiEnhance,
-                )
-
-                SettingPillRow(
-                    title = stringResource(SharedR.string.settings_photo_quality),
-                    options = listOf(
-                        true to stringResource(SharedR.string.settings_photo_quality_max, state.maxMpLabel),
-                        false to stringResource(SharedR.string.settings_photo_quality_fast),
-                    ),
-                    selected = state.highResMode,
-                    onSelect = onSetHighResMode,
-                )
-
-                if (caps.supportsRawDng) {
-                    SettingToggleRow(
-                        icon = Icons.Rounded.RawOn,
-                        title = stringResource(SharedR.string.settings_raw_dng),
-                        subtitle = stringResource(SharedR.string.settings_raw_dng_sub),
-                        checked = state.rawDngEnabled,
-                        onCheckedChange = onSetRawDng,
-                    )
+@Composable
+private fun CameraTopBar(
+    state: RemoteCameraState,
+    watchStatus: WatchConnectionStatus,
+    activePopup: ActiveQuickPopup,
+    iconRotation: Float,
+    onTogglePopup: (ActiveQuickPopup) -> Unit,
+    onSetStealthDim: (Boolean) -> Unit,
+) {
+    val caps = state.capabilities
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            state.isRecording -> {
+                val recPrefix = when (state.videoSubMode) {
+                    VideoSubMode.SLOW_MOTION -> "${state.slowMoSpeed.factorLabel} · "
+                    VideoSubMode.TIMELAPSE -> "${state.timelapseSpeed.label} · "
+                    VideoSubMode.STANDARD -> ""
                 }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                // Section 2: Framing & Assists
-                SettingsSectionHeader(stringResource(SharedR.string.settings_section_framing))
-
-                SettingToggleRow(
-                    icon = Icons.Rounded.Straighten,
-                    title = stringResource(SharedR.string.settings_horizon),
-                    subtitle = stringResource(SharedR.string.settings_horizon_sub),
-                    checked = showLevel,
-                    onCheckedChange = { showLevel = it },
-                )
-
-                SettingToggleRow(
-                    icon = Icons.Rounded.Flip,
-                    title = stringResource(SharedR.string.settings_mirror_selfie),
-                    subtitle = stringResource(SharedR.string.settings_mirror_selfie_sub),
-                    checked = state.mirrorSelfie,
-                    onCheckedChange = onSetMirrorSelfie,
-                )
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                // Section 3: Watch & Device
-                SettingsSectionHeader(stringResource(SharedR.string.settings_section_device))
-
-                SettingPillRow(
-                    title = stringResource(SharedR.string.settings_watch_stream),
-                    options = listOf(
-                        PreviewQuality.ECO to stringResource(SharedR.string.preview_eco),
-                        PreviewQuality.BALANCED to stringResource(SharedR.string.preview_balanced),
-                        PreviewQuality.SHARP to stringResource(SharedR.string.preview_sharp),
-                    ),
-                    selected = state.previewQuality,
-                    onSelect = onSetPreviewQuality,
-                )
-
-                SettingToggleRow(
-                    icon = if (state.recordAudio) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                    title = stringResource(SharedR.string.settings_audio),
-                    subtitle = stringResource(SharedR.string.settings_audio_sub),
-                    checked = state.recordAudio,
-                    onCheckedChange = onSetRecordAudio,
-                )
-
-                SettingToggleRow(
-                    icon = if (state.shutterSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    title = stringResource(SharedR.string.settings_shutter_sound),
-                    subtitle = stringResource(SharedR.string.settings_shutter_sound_sub),
-                    checked = state.shutterSoundEnabled,
-                    onCheckedChange = onSetShutterSound,
+                Surface(
+                    color = if (state.isVideoPaused) PixelAmber else PixelRed,
+                    shape = CircleShape,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (state.isVideoPaused) PureBlack else Color.White)
+                        )
+                        Text(
+                            text = "$recPrefix${formatDuration(state.recordingDurationSec)}",
+                            color = if (state.isVideoPaused) PureBlack else Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+            state.isBurstHolding -> {
+                Surface(color = PixelAmber, shape = CircleShape) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.BurstMode, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = "${stringResource(SharedR.string.burst_label)} ×${state.burstHoldCount}",
+                            color = PureBlack,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            state.isIntervalRunning -> {
+                val totalStr = if (state.intervalTotalCount > 0) "/${state.intervalTotalCount}" else ""
+                Surface(color = PixelAmber.copy(alpha = 0.22f), shape = CircleShape) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.BurstMode, contentDescription = null, tint = PixelAmber, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = "${stringResource(SharedR.string.burst_label)} ${state.intervalCapturedCount}$totalStr",
+                            color = PixelAmber,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            else -> {
+                MinimalWatchChip(
+                    watchStatus = watchStatus,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (caps.hasFlash) {
+                MinimalTopButton(
+                    onClick = { onTogglePopup(ActiveQuickPopup.FLASH) },
+                    highlighted = state.flashMode != FlashMode.OFF || activePopup == ActiveQuickPopup.FLASH,
+                    iconRotation = iconRotation,
+                ) {
+                    val icon = when (state.flashMode) {
+                        FlashMode.OFF -> Icons.Rounded.FlashOff
+                        FlashMode.AUTO -> Icons.Rounded.FlashAuto
+                        FlashMode.ON -> Icons.Rounded.FlashOn
+                        FlashMode.TORCH -> Icons.Rounded.FlashlightOn
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = stringResource(SharedR.string.settings_flash),
+                        tint = if (state.flashMode == FlashMode.OFF) Color.White.copy(alpha = 0.72f) else PixelAmber,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+
+            MinimalTopButton(
+                onClick = { onTogglePopup(ActiveQuickPopup.TIMER) },
+                highlighted = state.timerSeconds > 0 || activePopup == ActiveQuickPopup.TIMER,
+                iconRotation = iconRotation,
+            ) {
+                if (state.timerSeconds > 0) {
+                    Text(
+                        text = "${state.timerSeconds}s",
+                        color = PixelAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = stringResource(SharedR.string.settings_timer),
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+
+            MinimalTopButton(
+                onClick = { onTogglePopup(ActiveQuickPopup.GRID) },
+                highlighted = state.gridMode != GridOverlayMode.OFF || activePopup == ActiveQuickPopup.GRID,
+                iconRotation = iconRotation,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridOn,
+                    contentDescription = stringResource(SharedR.string.settings_grid),
+                    tint = if (state.gridMode != GridOverlayMode.OFF) PixelAccent else Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            MinimalTopButton(
+                onClick = { onSetStealthDim(true) },
+                highlighted = false,
+                iconRotation = iconRotation,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = stringResource(SharedR.string.stealth_title),
+                    tint = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.CameraQuickPopupOverlays(
+    activePopup: ActiveQuickPopup,
+    state: RemoteCameraState,
+    onSetFlash: (FlashMode) -> Unit,
+    onSetTimer: (Int) -> Unit,
+    onSetGridMode: (GridOverlayMode) -> Unit,
+    onSetPhotoResolution: (String) -> Unit,
+    onSetAspectRatio: (PhotoAspectRatio) -> Unit,
+    onSetVideoQuality: (VideoQualityPreset) -> Unit,
+    onSetVideoFps: (VideoFps) -> Unit,
+    onSetVideoStabilization: (VideoStabilizationMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val caps = state.capabilities
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = activePopup in listOf(ActiveQuickPopup.FLASH, ActiveQuickPopup.TIMER, ActiveQuickPopup.GRID),
+        enter = fadeIn(tween(100)) + scaleIn(initialScale = 0.95f),
+        exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.96f),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 10.dp, start = 12.dp, end = 12.dp),
+    ) {
+        when (activePopup) {
+            ActiveQuickPopup.FLASH -> {
+                val flashOptions = if (state.mode == CaptureMode.VIDEO) {
+                    listOf(
+                        FlashMode.OFF to stringResource(SharedR.string.off),
+                        FlashMode.TORCH to stringResource(SharedR.string.torch),
+                    )
+                } else {
+                    listOf(
+                        FlashMode.OFF to stringResource(SharedR.string.off),
+                        FlashMode.AUTO to stringResource(SharedR.string.auto),
+                        FlashMode.ON to stringResource(SharedR.string.on),
+                        FlashMode.TORCH to stringResource(SharedR.string.torch),
+                    )
+                }
+                InlineQuickMenuStrip(
+                    options = flashOptions,
+                    selected = state.flashMode,
+                    onSelect = { onSetFlash(it); onDismiss() },
+                )
+            }
+            ActiveQuickPopup.TIMER -> {
+                InlineQuickMenuStrip(
+                    options = listOf(0 to stringResource(SharedR.string.off), 3 to "3 s", 5 to "5 s", 10 to "10 s"),
+                    selected = state.timerSeconds,
+                    onSelect = { onSetTimer(it); onDismiss() },
+                )
+            }
+            ActiveQuickPopup.GRID -> {
+                InlineQuickMenuStrip(
+                    options = listOf(
+                        GridOverlayMode.OFF to stringResource(SharedR.string.grid_off),
+                        GridOverlayMode.THIRDS to stringResource(SharedR.string.grid_thirds),
+                        GridOverlayMode.SQUARE_4X4 to stringResource(SharedR.string.grid_4x4),
+                        GridOverlayMode.GOLDEN to stringResource(SharedR.string.grid_golden),
+                    ),
+                    selected = state.gridMode,
+                    onSelect = { onSetGridMode(it); onDismiss() },
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = state.mode == CaptureMode.PHOTO && state.photoSubMode == PhotoSubMode.NIGHT && state.superNightMode && activePopup == ActiveQuickPopup.NONE,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = if (state.aeAfLocked) 42.dp else 10.dp),
+    ) {
+        Surface(color = PixelGlass, shape = CircleShape) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.NightlightRound, contentDescription = null, tint = PixelAmber, modifier = Modifier.size(14.dp))
+                Text(
+                    text = stringResource(SharedR.string.super_night_tripod_hint),
+                    color = PixelAmber,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = activePopup in listOf(
+            ActiveQuickPopup.RESOLUTION,
+            ActiveQuickPopup.ASPECT_RATIO,
+            ActiveQuickPopup.VIDEO_RES,
+            ActiveQuickPopup.VIDEO_FPS,
+            ActiveQuickPopup.VIDEO_STAB,
+        ),
+        enter = fadeIn(tween(100)) + scaleIn(initialScale = 0.95f),
+        exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.96f),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 64.dp, start = 12.dp, end = 12.dp),
+    ) {
+        when (activePopup) {
+            ActiveQuickPopup.RESOLUTION -> {
+                InlineQuickMenuStrip(
+                    options = caps.photoResolutions.map { it.id to it.mpLabel },
+                    selected = state.selectedResolutionId,
+                    onSelect = { onSetPhotoResolution(it); onDismiss() },
+                )
+            }
+            ActiveQuickPopup.ASPECT_RATIO -> {
+                InlineQuickMenuStrip(
+                    options = PhotoAspectRatio.entries.map { it to it.label },
+                    selected = state.photoAspectRatio,
+                    onSelect = { onSetAspectRatio(it); onDismiss() },
+                )
+            }
+            ActiveQuickPopup.VIDEO_RES -> {
+                InlineQuickMenuStrip(
+                    options = caps.supportedVideoQualities.map { it to it.label },
+                    selected = state.videoQuality,
+                    onSelect = { onSetVideoQuality(it); onDismiss() },
+                )
+            }
+            ActiveQuickPopup.VIDEO_FPS -> {
+                InlineQuickMenuStrip(
+                    options = caps.supportedVideoFps.map { it to it.label },
+                    selected = state.videoFps,
+                    onSelect = { onSetVideoFps(it); onDismiss() },
+                )
+            }
+            ActiveQuickPopup.VIDEO_STAB -> {
+                val stabOpts = buildList {
+                    add(VideoStabilizationMode.OFF to stringResource(SharedR.string.stab_label_off))
+                    if (caps.supportsVideoStab) add(VideoStabilizationMode.STANDARD to stringResource(SharedR.string.stab_label_standard))
+                    if (caps.supportsPreviewStab) add(VideoStabilizationMode.ULTRA to stringResource(SharedR.string.stab_label_ultra))
+                }
+                InlineQuickMenuStrip(
+                    options = stabOpts,
+                    selected = state.videoStabilization,
+                    onSelect = { onSetVideoStabilization(it); onDismiss() },
+                )
+            }
+            else -> Unit
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CameraSettingsSheet(
+    state: RemoteCameraState,
+    showLevel: Boolean,
+    onShowLevelChange: (Boolean) -> Unit,
+    onSetAiEnhance: (Boolean) -> Unit,
+    onSetHighResMode: (Boolean) -> Unit,
+    onSetRawDng: (Boolean) -> Unit,
+    onSetMirrorSelfie: (Boolean) -> Unit,
+    onSetPreviewQuality: (PreviewQuality) -> Unit,
+    onSetRecordAudio: (Boolean) -> Unit,
+    onSetShutterSound: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val caps = state.capabilities
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PixelSurface,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = stringResource(SharedR.string.settings_title),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
+
+            SettingsSectionHeader(stringResource(SharedR.string.settings_section_capture))
+
+            SettingToggleRow(
+                icon = Icons.Rounded.AutoAwesome,
+                title = stringResource(SharedR.string.settings_ai_enhance),
+                subtitle = stringResource(SharedR.string.settings_ai_enhance_sub),
+                checked = state.aiEnhanceEnabled,
+                onCheckedChange = onSetAiEnhance,
+            )
+
+            SettingPillRow(
+                title = stringResource(SharedR.string.settings_photo_quality),
+                options = listOf(
+                    true to stringResource(SharedR.string.settings_photo_quality_max, state.maxMpLabel),
+                    false to stringResource(SharedR.string.settings_photo_quality_fast),
+                ),
+                selected = state.highResMode,
+                onSelect = onSetHighResMode,
+            )
+
+            if (caps.supportsRawDng) {
+                SettingToggleRow(
+                    icon = Icons.Rounded.RawOn,
+                    title = stringResource(SharedR.string.settings_raw_dng),
+                    subtitle = stringResource(SharedR.string.settings_raw_dng_sub),
+                    checked = state.rawDngEnabled,
+                    onCheckedChange = onSetRawDng,
+                )
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+            SettingsSectionHeader(stringResource(SharedR.string.settings_section_framing))
+
+            SettingToggleRow(
+                icon = Icons.Rounded.Straighten,
+                title = stringResource(SharedR.string.settings_horizon),
+                subtitle = stringResource(SharedR.string.settings_horizon_sub),
+                checked = showLevel,
+                onCheckedChange = onShowLevelChange,
+            )
+
+            SettingToggleRow(
+                icon = Icons.Rounded.Flip,
+                title = stringResource(SharedR.string.settings_mirror_selfie),
+                subtitle = stringResource(SharedR.string.settings_mirror_selfie_sub),
+                checked = state.mirrorSelfie,
+                onCheckedChange = onSetMirrorSelfie,
+            )
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+            SettingsSectionHeader(stringResource(SharedR.string.settings_section_device))
+
+            SettingPillRow(
+                title = stringResource(SharedR.string.settings_watch_stream),
+                options = listOf(
+                    PreviewQuality.ECO to stringResource(SharedR.string.preview_eco),
+                    PreviewQuality.BALANCED to stringResource(SharedR.string.preview_balanced),
+                    PreviewQuality.SHARP to stringResource(SharedR.string.preview_sharp),
+                ),
+                selected = state.previewQuality,
+                onSelect = onSetPreviewQuality,
+            )
+
+            SettingToggleRow(
+                icon = if (state.recordAudio) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                title = stringResource(SharedR.string.settings_audio),
+                subtitle = stringResource(SharedR.string.settings_audio_sub),
+                checked = state.recordAudio,
+                onCheckedChange = onSetRecordAudio,
+            )
+
+            SettingToggleRow(
+                icon = if (state.shutterSoundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                title = stringResource(SharedR.string.settings_shutter_sound),
+                subtitle = stringResource(SharedR.string.settings_shutter_sound_sub),
+                checked = state.shutterSoundEnabled,
+                onCheckedChange = onSetShutterSound,
+            )
         }
     }
 }
@@ -2227,6 +2299,12 @@ private fun FramingGridOverlay(mode: GridOverlayMode) {
 }
 
 @Composable
+private fun HorizonLevelSection(uiRotationDegrees: Float) {
+    val tiltDegrees = rememberHorizonTiltDegrees(enabled = true)
+    HorizonLevelOverlay(tiltDegrees = tiltDegrees, uiRotationDegrees = uiRotationDegrees)
+}
+
+@Composable
 private fun HorizonLevelOverlay(tiltDegrees: Float, uiRotationDegrees: Float) {
     if (abs(tiltDegrees) > 22f) return
     val isLevel = abs(tiltDegrees) <= 1.5f
@@ -2280,12 +2358,14 @@ private fun rememberHorizonTiltDegrees(enabled: Boolean): Float {
                     val rawDeg = Math.toDegrees(atan2(ax.toDouble(), ay.toDouble())).toFloat()
                     val nearest90 = (rawDeg / 90f).roundToInt() * 90f
                     val delta = rawDeg - nearest90
-                    angle = angle * 0.78f + delta * 0.22f
+                    val smoothed = angle * 0.72f + delta * 0.28f
+                    val quantized = (smoothed * 4f).roundToInt() / 4f
+                    if (quantized != angle) angle = quantized
                 }
 
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
-            if (sensor != null) sm?.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            if (sensor != null) sm?.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
             onDispose { sm?.unregisterListener(listener) }
         }
     }
